@@ -9,7 +9,7 @@
 (function (global) {
   'use strict';
 
-  const DISPLAY_LETTERS = ['A', 'B', 'C', 'D'];
+  const DISPLAY_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   function shuffleArray(list) {
     const arr = list.slice();
@@ -24,15 +24,18 @@
 
   function normalizeWordForm(value) {
     if (typeof value !== 'string') return '';
-    return value.trim().replace(/\s+/g, ' ').toLowerCase();
+    return value.trim().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').replace(/\s*[.!?]$/, '').toLowerCase();
   }
 
   function checkAnswer(question, userAnswer) {
     if (userAnswer === null || userAnswer === undefined || String(userAnswer).trim() === '') {
       return false;
     }
-    if (question.section === 'wordform') {
-      return normalizeWordForm(userAnswer) === normalizeWordForm(question.answer);
+    if (!question.options) {
+      // Chấp nhận mọi cách viết đúng, ví dụ was/were hoặc learnt/learned
+      const typed = normalizeWordForm(userAnswer);
+      if (typed === normalizeWordForm(question.answer)) return true;
+      return String(question.answer).split('/').some((a) => normalizeWordForm(a) === typed);
     }
     // Đối với trắc nghiệm, userAnswer lưu nguyên key gốc ('A'|'B'|'C'|'D') của phương án
     return String(userAnswer).trim().toUpperCase() === String(question.answer).trim().toUpperCase();
@@ -69,7 +72,9 @@
       typeof config.shuffleOptions === 'boolean' ? config.shuffleOptions : settings.shuffleOptions;
 
     let pool = [];
-    if (source === 'mistakes') {
+    if (config.ids) {
+      pool = config.ids.map((id) => global.ENG8_DATA.getById(id)).filter(Boolean);
+    } else if (source === 'mistakes') {
       const ids = global.ENG8_STORAGE.getState().mistakes || [];
       pool = ids.map((id) => global.ENG8_DATA.getById(id)).filter(Boolean);
     } else if (source === 'favorites') {
@@ -140,7 +145,7 @@
     const question = global.ENG8_DATA.getById(item.questionId);
     if (!question) return null;
 
-    const cleanAnswer = question.section === 'wordform' ? String(rawAnswer || '').trim() : String(rawAnswer || '');
+    const cleanAnswer = !question.options ? String(rawAnswer || '').trim() : String(rawAnswer || '');
     const isCorrect = checkAnswer(question, cleanAnswer);
     item.userAnswer = cleanAnswer;
     item.checked = true;
@@ -178,6 +183,9 @@
   function submitSession(session) {
     // Đã nộp rồi thì trả lại kết quả cũ, không cộng điểm và thống kê lần hai
     if (session.submitted && session.result) return session.result;
+
+    // Bỏ các câu đã bị xóa khỏi bộ tài liệu trong lúc bài còn dở
+    session.items = session.items.filter((it) => global.ENG8_DATA.getById(it.questionId));
 
     let correctCount = 0;
     let wrongCount = 0;
@@ -226,6 +234,7 @@
       title: session.title,
       mode: session.mode,
       source: session.source,
+      ids: session.items.map((it) => it.questionId),
       timerMinutes: session.timerEnabled ? Math.round(session.totalTimerSeconds / 60) : 0,
       completedAt: new Date().toISOString(),
       total,

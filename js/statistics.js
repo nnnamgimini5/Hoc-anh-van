@@ -34,7 +34,7 @@
     return {
       level: 'needs-work',
       title: 'Cần ôn tập thêm',
-      message: 'Đừng lo! Hãy mở Chế độ Luyện tập và xem kỹ giải thích IPA, trọng âm và họ từ nhé.'
+      message: 'Đừng lo! Hãy mở lại các câu sai và xem kỹ phần giải thích nhé.'
     };
   }
 
@@ -51,24 +51,38 @@
     const sections = {
       pronunciation: { label: 'Phát âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
       stress: { label: 'Nhấn âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
-      wordform: { label: 'Biến đổi từ', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 }
+      wordform: { label: 'Biến đổi từ', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      grammar: { label: 'Ngữ pháp', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      vocab: { label: 'Từ vựng', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      irregular: { label: 'Động từ bất quy tắc', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      custom: { label: 'Tài liệu của bạn', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 }
     };
 
-    allQuestions.forEach((q) => {
-      const sec = sections[q.section];
-      if (!sec) return;
+    // Mỗi từ có vài kiểu câu hỏi, gộp lại thành một mục
+    const entries = allQuestions.map((q) => ({ section: q.section, ids: [q.id] }));
+    global.ENG8_GRAMMAR.lessons.forEach((l) => l.questions.forEach((q) => entries.push({ section: 'grammar', ids: [q.id] })));
+    global.ENG8_VOCAB.all.forEach((w) => entries.push({ section: 'vocab', ids: ['v', 'w', 'c'].map((k) => k + w.id.slice(1)) }));
+    global.ENG8_GRAMMAR.irregular.forEach((v) => entries.push({ section: 'irregular', ids: [v.id, 'iw' + v.id.slice(2)] }));
+    const builtIn = entries.length;
+    global.ENG8_BANK.listSets().forEach((s) =>
+      s.items.filter(global.ENG8_BANK.hasAnswer).forEach((it) => entries.push({ section: 'custom', ids: ['s-' + s.id + '-' + it.k] }))
+    );
+
+    entries.forEach((e) => {
+      const sec = sections[e.section];
       sec.total += 1;
-      const st = stats[q.id];
-      if (st && st.attempts > 0) {
-        uniquePracticed += 1;
-        sec.practiced += 1;
+      const done = e.ids.map((id) => stats[id]).filter((st) => st && st.attempts > 0);
+      if (!done.length) return;
+      if (e.section !== 'custom') uniquePracticed += 1;
+      sec.practiced += 1;
+      done.forEach((st) => {
         totalAttempts += st.attempts;
         totalCorrect += st.correct;
         totalWrong += st.wrong;
         sec.attempts += st.attempts;
         sec.correct += st.correct;
         sec.wrong += st.wrong;
-      }
+      });
     });
 
     Object.keys(sections).forEach((k) => {
@@ -78,7 +92,7 @@
     });
 
     const overallAccuracy = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : 0;
-    const overallProgress = allQuestions.length > 0 ? Math.round((uniquePracticed / allQuestions.length) * 100) : 0;
+    const overallProgress = Math.round((uniquePracticed / builtIn) * 100);
 
     const history = state.history || [];
     let averageScore10 = 0;
@@ -88,7 +102,7 @@
     }
 
     return {
-      totalQuestions: allQuestions.length,
+      totalQuestions: builtIn,
       uniquePracticed,
       overallProgress,
       totalAttempts,

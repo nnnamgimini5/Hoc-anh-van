@@ -3,17 +3,25 @@
    Lưu ý: Chỉ xóa cache cũ khi nâng phiên bản, tuyệt đối không xóa localStorage.
    ========================================================================== */
 
-const CACHE_VERSION = 'eng8-master-v1.1.2';
+const CACHE_VERSION = 'eng8-master-v2.0.0';
+// Bộ đọc PDF và ảnh (11 MB): chỉ lưu khi dùng lần đầu, giữ nguyên qua các lần cập nhật
+const LIB_CACHE = 'eng8-lib-v1';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
   './js/questions.js',
+  './js/vocab8.js',
+  './js/grammar8.js',
   './js/storage.js',
+  './js/bank.js',
   './js/statistics.js',
   './js/quiz.js',
+  './js/importer.js',
   './js/install.js',
+  './js/tools.js',
+  './js/docs.js',
   './js/app.js',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
@@ -85,7 +93,7 @@ self.addEventListener('fetch', (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok && networkResponse.type === 'basic') {
             const copy = networkResponse.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+            caches.open(url.pathname.includes('/lib/') ? LIB_CACHE : CACHE_VERSION).then((cache) => cache.put(request, copy));
           }
           return networkResponse;
         })

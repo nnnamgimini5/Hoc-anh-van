@@ -70,6 +70,22 @@
       return loadState();
     },
 
+    replaceState(state) {
+      if (!state || typeof state !== 'object') return false;
+      return saveState(Object.assign(createDefaultState(), state));
+    },
+
+    // Xóa dấu vết của những câu không còn nữa (khi xóa một bộ tài liệu)
+    forgetQuestions(match) {
+      const state = loadState();
+      state.mistakes = state.mistakes.filter((id) => !match(id));
+      state.favorites = state.favorites.filter((id) => !match(id));
+      Object.keys(state.questionStats).forEach((id) => match(id) && delete state.questionStats[id]);
+      const act = state.activeSession;
+      if (act && act.items && act.items.some((it) => match(it.questionId))) state.activeSession = null;
+      saveState(state);
+    },
+
     getSettings() {
       return loadState().settings;
     },
