@@ -50,9 +50,6 @@ Hoc-anh-van/
 ├── manifest.json                   # Cấu hình Web App Manifest (ENG8, standalone)
 ├── service-worker.js               # Service Worker cache offline App Shell
 ├── README.md                       # Tài liệu hướng dẫn dự án
-├── .github/
-│   └── workflows/
-│       └── deploy.yml              # GitHub Actions tự động triển khai GitHub Pages
 ├── assets/
 │   └── icons/
 │       ├── icon-192.png            # Biểu tượng PWA 192x192
@@ -98,7 +95,7 @@ Toàn bộ ngân hàng câu hỏi nằm trong tệp `js/questions.js`:
 - Mảng `STRESS_QUESTIONS`: Mỗi phương án có `{ label, word, ipa, stress, syllables, meaning }`.
 - Mảng `WORD_FORM_QUESTIONS`: Mỗi câu gồm `{ id, number, sentence, hint, answer, wordType, explanation, meaning }`.
 
-Sau khi cập nhật nội dung, hãy tăng phiên bản `CACHE_NAME` trong `service-worker.js` (ví dụ từ `eng8-master-v1.0.0` lên `eng8-master-v1.0.1`) để thiết bị người dùng tự động tải bản mới.
+Sau khi cập nhật nội dung, hãy tăng phiên bản `CACHE_VERSION` trong `service-worker.js` (ví dụ từ `eng8-master-v1.1.0` lên `eng8-master-v1.1.1`) và `APP_VERSION` trong `js/app.js` để thiết bị người dùng tự động tải bản mới.
 
 ---
 
@@ -106,11 +103,10 @@ Sau khi cập nhật nội dung, hãy tăng phiên bản `CACHE_NAME` trong `ser
 
 Repository mục tiêu: `https://github.com/nnnamgimini5/Hoc-anh-van`
 
-1. Tải toàn bộ nội dung trong thư mục dự án lên nhánh `main` của repository `Hoc-anh-van` (giữ nguyên cấu trúc thư mục, bao gồm `.github/workflows/deploy.yml`).
-2. Vào **Settings → Pages** trong repository trên GitHub.
-3. Ở mục **Build and deployment → Source**, chọn **GitHub Actions** (hoặc **Deploy from a branch** → nhánh `main`, thư mục `/ (root)`).
-4. Chờ workflow **Deploy ENGLISH 8 MASTER to GitHub Pages** chạy hoàn tất (khoảng 1–2 phút).
-5. Truy cập ứng dụng tại:
+1. Tải lên nhánh `main` và **giữ nguyên thư mục** `css`, `js`, `assets/icons`. Trên trang tải lên của GitHub, kéo thả cả thư mục từ máy tính; nếu chọn từng tệp thì GitHub bỏ mất thư mục và ứng dụng chỉ hiện khung trắng.
+2. Vào **Settings → Pages**, mục **Source** chọn **Deploy from a branch** → nhánh `main`, thư mục `/ (root)`.
+3. Chờ khoảng 1–2 phút để GitHub đưa bản mới lên.
+4. Truy cập ứng dụng tại:
    `https://nnnamgimini5.github.io/Hoc-anh-van/`
 
 ---

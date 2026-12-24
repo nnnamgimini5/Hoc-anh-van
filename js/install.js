@@ -10,6 +10,7 @@
 
   let deferredPrompt = null;
   let swRegistration = null;
+  let offlineReady = false; // true khi đã lưu xong toàn bộ tệp để học không cần mạng
   let onStateChangeCallback = null;
 
   function isStandaloneMode() {
@@ -30,7 +31,7 @@
       isStandalone: isStandaloneMode(),
       canNativeInstall: Boolean(deferredPrompt) && !isStandaloneMode(),
       isOnline: navigator.onLine,
-      swReady: Boolean(swRegistration)
+      swReady: offlineReady
     };
   }
 
@@ -43,7 +44,10 @@
         .register('./service-worker.js', { scope: './' })
         .then((reg) => {
           swRegistration = reg;
-          notifyChange();
+          navigator.serviceWorker.ready.then(() => {
+            offlineReady = true;
+            notifyChange();
+          });
 
           reg.addEventListener('updatefound', () => {
             const newWorker = reg.installing;
@@ -78,6 +82,18 @@
       return { outcome: choiceResult && choiceResult.outcome ? choiceResult.outcome : 'dismissed' };
     } catch (err) {
       return { outcome: 'manual-required' };
+    }
+  }
+
+  // Kiểm tra bản mới: 'updated' | 'latest' | 'offline' | 'unsupported'
+  async function checkForUpdate() {
+    if (!swRegistration) return 'unsupported';
+    if (!navigator.onLine) return 'offline';
+    try {
+      await swRegistration.update();
+      return swRegistration.installing || swRegistration.waiting ? 'updated' : 'latest';
+    } catch (err) {
+      return 'offline';
     }
   }
 
@@ -116,6 +132,7 @@
     init,
     isStandaloneMode,
     getInstallState,
-    triggerInstall
+    triggerInstall,
+    checkForUpdate
   };
 })(window);

@@ -3,7 +3,7 @@
    Lưu ý: Chỉ xóa cache cũ khi nâng phiên bản, tuyệt đối không xóa localStorage.
    ========================================================================== */
 
-const CACHE_VERSION = 'eng8-master-v1.0.0';
+const CACHE_VERSION = 'eng8-master-v1.1.0';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,8 @@ const APP_SHELL_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      // cache: 'reload' để bản mới không lấy nhầm tệp cũ còn trong bộ nhớ trình duyệt
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });

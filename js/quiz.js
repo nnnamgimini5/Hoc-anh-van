@@ -176,6 +176,9 @@
   }
 
   function submitSession(session) {
+    // Đã nộp rồi thì trả lại kết quả cũ, không cộng điểm và thống kê lần hai
+    if (session.submitted && session.result) return session.result;
+
     let correctCount = 0;
     let wrongCount = 0;
     let unansweredCount = 0;
@@ -223,6 +226,7 @@
       title: session.title,
       mode: session.mode,
       source: session.source,
+      timerMinutes: session.timerEnabled ? Math.round(session.totalTimerSeconds / 60) : 0,
       completedAt: new Date().toISOString(),
       total,
       correct: correctCount,

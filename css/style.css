@@ -1133,3 +1133,47 @@ button {
   font-size: 1rem;
   margin-bottom: 6px;
 }
+
+/* ==========================================================================
+   BỔ SUNG 1.1.0
+   ========================================================================== */
+.review-filter {
+  display: flex;
+  margin-bottom: 14px;
+}
+
+.review-filter button {
+  flex: 1;
+  min-height: 40px;
+  padding: 6px 4px;
+}
+
+.app-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.app-links .btn { min-height: 44px; }
+
+a.btn { text-decoration: none; }
+
+/* Màn hình hẹp: nút cài đặt chỉ còn biểu tượng để tên ứng dụng hiện đủ */
+@media (max-width: 420px) {
+  .btn-install-text { display: none; }
+  .btn-install-header { width: 40px; height: 40px; padding: 0; justify-content: center; }
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.install-banner .btn,
+#btn-check-update { white-space: nowrap; flex-shrink: 0; }
+
+.ipa-code { white-space: nowrap; }
