@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light" data-font-size="medium" data-animations="on">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ENGLISH 8 MASTER – Ôn luyện Tiếng Anh lớp 8</title>
+  <meta name="description" content="Ứng dụng PWA ôn luyện Tiếng Anh lớp 8 chuẩn đề gốc: Pronunciation (Phát âm), Word Stress (Nhấn âm), Word Form (Biến đổi từ). Học ngoại tuyến trên điện thoại Android." />
+  <meta name="theme-color" content="#2563EB" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="ENG8" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="./assets/icons/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
+
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header" role="banner">
+      <div class="header-inner">
+        <button type="button" class="brand-btn" id="btn-brand-home" aria-label="Trang chủ ENGLISH 8 MASTER">
+          <img src="./assets/icons/icon-192.png" alt="Logo ENG8" class="brand-logo" width="36" height="36" />
+          <div class="brand-text">
+            <span class="brand-title">ENGLISH 8 MASTER</span>
+            <span class="brand-sub" id="network-status-pill">Sẵn sàng ngoại tuyến</span>
+          </div>
+        </button>
+
+        <div class="header-actions">
+          <button type="button" class="icon-btn" id="btn-header-timer" title="Đồng hồ học tập" aria-label="Mở đồng hồ học tập">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="13" r="8"></circle>
+              <path d="M12 9v4l2.5 2.5"></path>
+              <path d="M9 2h6"></path>
+              <path d="M12 2v3"></path>
+            </svg>
+            <span class="timer-badge hidden" id="header-timer-badge"></span>
+          </button>
+
+          <button type="button" class="btn-install-header hidden" id="btn-install-header" aria-label="Cài đặt ứng dụng">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Cài đặt</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View -->
+    <main id="main-content" class="main-content" role="main" tabindex="-1"></main>
+
+    <!-- Bottom Navigation Bar (5 Tabs) -->
+    <nav class="bottom-nav" role="navigation" aria-label="Điều hướng chính">
+      <button type="button" class="nav-item active" data-nav="home" aria-label="Trang chủ">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+        </svg>
+        <span>Home</span>
+      </button>
+
+      <button type="button" class="nav-item" data-nav="practice" aria-label="Luyện tập">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        </svg>
+        <span>Practice</span>
+      </button>
+
+      <button type="button" class="nav-item" data-nav="mistakes" aria-label="Sổ tay lỗi sai">
+        <span class="nav-icon-wrap">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <span class="nav-badge hidden" id="nav-mistakes-badge">0</span>
+        </span>
+        <span>Mistakes</span>
+      </button>
+
+      <button type="button" class="nav-item" data-nav="statistics" aria-label="Thống kê">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span>Statistics</span>
+      </button>
+
+      <button type="button" class="nav-item" data-nav="settings" aria-label="Cài đặt">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal Backdrop & Dialog -->
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true" aria-hidden="true"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <!-- Application Scripts (No external CDN required) -->
+  <script src="./js/questions.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/statistics.js"></script>
+  <script src="./js/quiz.js"></script>
+  <script src="./js/install.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

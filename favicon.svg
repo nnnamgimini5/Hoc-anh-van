@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="410" cy="96" r="140" fill="#ffffff" fill-opacity="0.1"/>
+  <text x="122" y="268" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="210" fill="#FFFFFF">E</text>
+  <text x="258" y="268" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="210" fill="#FBBF24">8</text>
+  <polygon points="88,312 248,342 248,442 88,412" fill="#FFFFFF"/>
+  <polygon points="424,312 264,342 264,442 424,412" fill="#F1F5F9"/>
+  <rect x="248" y="342" width="16" height="100" fill="#93C5FD"/>
+</svg>

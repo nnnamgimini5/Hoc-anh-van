@@ -1,0 +1,1766 @@
+/* ==========================================================================
+   ENGLISH 8 MASTER - Main UI Controller
+   Quản lý toàn bộ giao diện, điều hướng 5 tab, 3 chế độ học và 15 tiện ích.
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const SECTION_LABELS = {
+    pronunciation: 'Pronunciation – Phát âm',
+    stress: 'Word Stress – Nhấn âm',
+    wordform: 'Word Form – Biến đổi từ'
+  };
+
+  let currentView = 'home'; // 'home' | 'practice' | 'mistakes' | 'statistics' | 'settings' | 'quiz' | 'result' | 'review' | 'favorites' | 'ipa' | 'wordfamily'
+  let activeSession = null;
+  let activeResult = null;
+  let examTimerInterval = null;
+
+  // Đồng hồ học tập độc lập (Study Timer)
+  const studyTimer = {
+    totalSeconds: 15 * 60,
+    remainingSeconds: 15 * 60,
+    running: false,
+    intervalId: null
+  };
+
+  const mainEl = document.getElementById('main-content');
+  const modalRoot = document.getElementById('modal-root');
+  const toastRoot = document.getElementById('toast-root');
+  const networkPill = document.getElementById('network-status-pill');
+  const headerInstallBtn = document.getElementById('btn-install-header');
+  const headerTimerBtn = document.getElementById('btn-header-timer');
+  const headerTimerBadge = document.getElementById('header-timer-badge');
+  const navMistakesBadge = document.getElementById('nav-mistakes-badge');
+
+  /* ========================================================================
+     TIỆN ÍCH CHUNG (HTML Escape, Format Time, Toast, Modal, TTS)
+     ======================================================================== */
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatOptionWord(question, opt) {
+    if (question.section === 'pronunciation' && typeof opt.underlined === 'string') {
+      return (
+        escapeHtml(opt.before || '') +
+        '<u class="phonetic-u">' +
+        escapeHtml(opt.underlined) +
+        '</u>' +
+        escapeHtml(opt.after || '')
+      );
+    }
+    return escapeHtml(opt.word);
+  }
+
+  function formatSeconds(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+  }
+
+  function formatDate(iso) {
+    try {
+      const d = new Date(iso);
+      return d.toLocaleString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric'
+      });
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function showToast(msg, durationMs) {
+    const item = document.createElement('div');
+    item.className = 'toast-item';
+    item.textContent = msg;
+    toastRoot.appendChild(item);
+    setTimeout(() => {
+      item.remove();
+    }, durationMs || 2800);
+  }
+  global.ENG8_TOAST = showToast;
+
+  function openModal(title, bodyHtml, onBind) {
+    modalRoot.innerHTML =
+      '<div class="modal-card">' +
+      '  <div class="modal-header">' +
+      '    <h3>' + escapeHtml(title) + '</h3>' +
+      '    <button type="button" class="icon-btn" id="modal-close-btn" aria-label="Đóng">✕</button>' +
+      '  </div>' +
+      '  <div class="modal-body">' + bodyHtml + '</div>' +
+      '</div>';
+    modalRoot.classList.remove('hidden');
+    modalRoot.setAttribute('aria-hidden', 'false');
+
+    const closeBtn = document.getElementById('modal-close-btn');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    modalRoot.onclick = (e) => {
+      if (e.target === modalRoot) closeModal();
+    };
+    if (typeof onBind === 'function') onBind(modalRoot);
+  }
+
+  function closeModal() {
+    modalRoot.classList.add('hidden');
+    modalRoot.setAttribute('aria-hidden', 'true');
+    modalRoot.innerHTML = '';
+  }
+
+  function speakText(text) {
+    if (!('speechSynthesis' in global) || typeof global.SpeechSynthesisUtterance === 'undefined') {
+      showToast('Thiết bị hoặc trình duyệt này không hỗ trợ phát âm (Text-to-Speech).');
+      return;
+    }
+    try {
+      global.speechSynthesis.cancel();
+      const utter = new global.SpeechSynthesisUtterance(text);
+      utter.lang = 'en-GB';
+      const settings = global.ENG8_STORAGE.getSettings();
+      utter.rate = settings.ttsRate || 1.0;
+
+      const voices = global.speechSynthesis.getVoices ? global.speechSynthesis.getVoices() : [];
+      const enVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en-gb')) ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en'));
+      if (enVoice) utter.voice = enVoice;
+
+      utter.onerror = () => {
+        showToast('Không thể phát âm lúc này. Kiểm tra âm lượng hoặc giọng đọc tiếng Anh trên máy.');
+      };
+      global.speechSynthesis.speak(utter);
+    } catch (e) {
+      showToast('Trình duyệt không hỗ trợ phát âm trực tiếp.');
+    }
+  }
+
+  function speakerIconSvg() {
+    return (
+      '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+      '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>' +
+      '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>' +
+      '</svg>'
+    );
+  }
+
+  /* ========================================================================
+     ÁP DỤNG CÀI ĐẶT GIAO DIỆN & TRẠNG THÁI PWA
+     ======================================================================== */
+  function applySettingsToDom() {
+    const s = global.ENG8_STORAGE.getSettings();
+    document.documentElement.setAttribute('data-theme', s.theme);
+    document.documentElement.setAttribute('data-font-size', s.fontSize);
+    document.documentElement.setAttribute('data-animations', s.animations ? 'on' : 'off');
+    const metaTheme = document.getElementById('meta-theme-color');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', s.theme === 'dark' ? '#0B1120' : '#2563EB');
+    }
+  }
+
+  function updateGlobalBadges() {
+    const state = global.ENG8_STORAGE.getState();
+    const mCount = (state.mistakes || []).length;
+    if (mCount > 0) {
+      navMistakesBadge.textContent = mCount > 99 ? '99+' : String(mCount);
+      navMistakesBadge.classList.remove('hidden');
+    } else {
+      navMistakesBadge.classList.add('hidden');
+    }
+  }
+
+  function updateInstallUi(installState) {
+    if (!installState.isOnline) {
+      networkPill.textContent = 'Đang học ngoại tuyến (Offline)';
+      networkPill.classList.add('offline');
+    } else if (installState.isStandalone) {
+      networkPill.textContent = 'Ứng dụng đã cài đặt • Ngoại tuyến';
+      networkPill.classList.remove('offline');
+    } else {
+      networkPill.textContent = 'Sẵn sàng ngoại tuyến';
+      networkPill.classList.remove('offline');
+    }
+
+    if (installState.isStandalone) {
+      headerInstallBtn.classList.add('hidden');
+    } else {
+      headerInstallBtn.classList.remove('hidden');
+    }
+  }
+
+  async function handleInstallClick() {
+    const res = await global.ENG8_INSTALL.triggerInstall();
+    if (res.outcome === 'already-standalone') {
+      showToast('Ứng dụng đã được mở ở chế độ cài đặt độc lập.');
+    } else if (res.outcome === 'accepted') {
+      showToast('Đang thêm ENGLISH 8 MASTER vào màn hình chính...');
+    } else if (res.outcome === 'dismissed') {
+      showToast('Bạn đã hủy cài đặt. Có thể cài lại bất cứ lúc nào.');
+    } else {
+      openModal(
+        'Hướng dẫn cài đặt lên màn hình chính',
+        '<p style="margin-top:0">Trình duyệt hiện tại chưa bật hộp thoại cài đặt tự động. Bạn có thể cài ứng dụng trực tiếp trong 3 bước:</p>' +
+          '<ol style="padding-left:20px;line-height:1.7">' +
+          '<li>Mở đường link ứng dụng bằng trình duyệt <strong>Google Chrome</strong> trên điện thoại Android.</li>' +
+          '<li>Chạm vào biểu tượng <strong>ba chấm dọc (⋮)</strong> ở góc trên bên phải màn hình.</li>' +
+          '<li>Chọn <strong>Cài đặt ứng dụng</strong> (hoặc <strong>Thêm vào màn hình chính</strong>) → xác nhận <strong>Cài đặt</strong>.</li>' +
+          '</ol>' +
+          '<p style="font-size:0.85rem;color:var(--text-muted)">Sau khi cài xong, biểu tượng <strong>ENG8</strong> sẽ xuất hiện trên màn hình chính và có thể mở học không cần mạng.</p>' +
+          '<button type="button" class="btn btn-primary btn-block" id="btn-ok-install-guide">Đã hiểu</button>',
+        (root) => {
+          const ok = root.querySelector('#btn-ok-install-guide');
+          if (ok) ok.addEventListener('click', closeModal);
+        }
+      );
+    }
+  }
+
+  /* ========================================================================
+     STUDY TIMER (ĐỒNG HỒ HỌC TẬP ĐỘC LẬP)
+     ======================================================================== */
+  function updateStudyTimerBadge() {
+    if (studyTimer.running || studyTimer.remainingSeconds < studyTimer.totalSeconds) {
+      headerTimerBadge.textContent = formatSeconds(studyTimer.remainingSeconds);
+      headerTimerBadge.classList.remove('hidden');
+    } else {
+      headerTimerBadge.classList.add('hidden');
+    }
+    const modalDisplay = document.getElementById('study-timer-display');
+    if (modalDisplay) {
+      modalDisplay.textContent = formatSeconds(studyTimer.remainingSeconds);
+    }
+  }
+
+  function startStudyTimer() {
+    if (studyTimer.running) return;
+    if (studyTimer.remainingSeconds <= 0) {
+      studyTimer.remainingSeconds = studyTimer.totalSeconds;
+    }
+    studyTimer.running = true;
+    studyTimer.intervalId = setInterval(() => {
+      studyTimer.remainingSeconds -= 1;
+      updateStudyTimerBadge();
+      if (studyTimer.remainingSeconds <= 0) {
+        pauseStudyTimer();
+        showToast('Hết giờ học tập! Hãy nghỉ ngơi một chút nhé.', 4000);
+      }
+    }, 1000);
+    updateStudyTimerBadge();
+  }
+
+  function pauseStudyTimer() {
+    studyTimer.running = false;
+    if (studyTimer.intervalId) {
+      clearInterval(studyTimer.intervalId);
+      studyTimer.intervalId = null;
+    }
+    updateStudyTimerBadge();
+  }
+
+  function openStudyTimerModal() {
+    const renderBody = () =>
+      '<div style="text-align:center;margin:8px 0 16px">' +
+      '  <div id="study-timer-display" style="font-size:2.6rem;font-weight:900;color:var(--primary);letter-spacing:0.04em">' +
+      formatSeconds(studyTimer.remainingSeconds) +
+      '  </div>' +
+      '  <div style="font-size:0.82rem;color:var(--text-light)">Chọn nhanh thời gian (phút)</div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-bottom:14px">' +
+      [5, 10, 15, 25, 30]
+        .map(
+          (m) =>
+            '<button type="button" class="btn btn-secondary btn-sm" data-timer-min="' + m + '">' + m + ' phút</button>'
+        )
+        .join('') +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+      '  <button type="button" class="btn btn-primary" id="btn-st-toggle">' +
+      (studyTimer.running ? 'Tạm dừng' : 'Bắt đầu / Tiếp tục') +
+      '  </button>' +
+      '  <button type="button" class="btn btn-secondary" id="btn-st-reset">Đặt lại</button>' +
+      '</div>';
+
+    openModal('Đồng hồ học tập (Study Timer)', renderBody(), (root) => {
+      root.querySelectorAll('[data-timer-min]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mins = parseInt(btn.getAttribute('data-timer-min'), 10);
+          pauseStudyTimer();
+          studyTimer.totalSeconds = mins * 60;
+          studyTimer.remainingSeconds = mins * 60;
+          updateStudyTimerBadge();
+          const toggle = root.querySelector('#btn-st-toggle');
+          if (toggle) toggle.textContent = 'Bắt đầu / Tiếp tục';
+        });
+      });
+
+      const toggleBtn = root.querySelector('#btn-st-toggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          if (studyTimer.running) {
+            pauseStudyTimer();
+            toggleBtn.textContent = 'Tiếp tục';
+          } else {
+            startStudyTimer();
+            toggleBtn.textContent = 'Tạm dừng';
+          }
+        });
+      }
+
+      const resetBtn = root.querySelector('#btn-st-reset');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          pauseStudyTimer();
+          studyTimer.remainingSeconds = studyTimer.totalSeconds;
+          updateStudyTimerBadge();
+          if (toggleBtn) toggleBtn.textContent = 'Bắt đầu / Tiếp tục';
+        });
+      }
+    });
+  }
+
+  /* ========================================================================
+     ĐIỀU HƯỚNG VIEW & THANH NAV
+     ======================================================================== */
+  function stopExamTimer() {
+    if (examTimerInterval) {
+      clearInterval(examTimerInterval);
+      examTimerInterval = null;
+    }
+  }
+
+  function setNavActive(tab) {
+    document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-nav') === tab);
+    });
+  }
+
+  function navigate(view) {
+    if (view !== 'quiz') {
+      stopExamTimer();
+    }
+    currentView = view;
+    if (['home', 'practice', 'mistakes', 'statistics', 'settings'].includes(view)) {
+      setNavActive(view);
+    }
+    updateGlobalBadges();
+    renderCurrentView();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function renderCurrentView() {
+    switch (currentView) {
+      case 'home':
+        renderHome();
+        break;
+      case 'practice':
+        renderPracticeHub();
+        break;
+      case 'mistakes':
+        renderMistakes();
+        break;
+      case 'statistics':
+        renderStatistics();
+        break;
+      case 'settings':
+        renderSettings();
+        break;
+      case 'quiz':
+        renderQuiz();
+        break;
+      case 'result':
+        renderResult();
+        break;
+      case 'review':
+        renderReview();
+        break;
+      case 'favorites':
+        renderFavorites();
+        break;
+      case 'ipa':
+        renderIpaVocabulary();
+        break;
+      case 'wordfamily':
+        renderWordFamily();
+        break;
+      default:
+        renderHome();
+    }
+  }
+
+  /* ========================================================================
+     1. TRANG CHỦ (HOME)
+     ======================================================================== */
+  function renderHome() {
+    const sum = global.ENG8_STATS.computeSummary();
+    const savedSession = global.ENG8_STORAGE.getActiveSession();
+    const installState = global.ENG8_INSTALL.getInstallState();
+
+    let html = '';
+
+    // Hero card
+    html +=
+      '<section class="hero-card">' +
+      '  <div class="hero-top">' +
+      '    <div>' +
+      '      <h1 class="hero-title">ENGLISH 8 MASTER</h1>' +
+      '      <p class="hero-sub">Ôn luyện Tiếng Anh lớp 8 chuẩn đề gốc • 41 câu chính thức</p>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="hero-stats">' +
+      '    <div class="hero-stat-box"><span class="hero-stat-val">' + sum.totalQuestions + '</span><span class="hero-stat-lbl">Tổng câu hỏi</span></div>' +
+      '    <div class="hero-stat-box"><span class="hero-stat-val">' + sum.uniquePracticed + '/' + sum.totalQuestions + '</span><span class="hero-stat-lbl">Đã luyện tập</span></div>' +
+      '    <div class="hero-stat-box"><span class="hero-stat-val">' + sum.overallAccuracy + '%</span><span class="hero-stat-lbl">Tỷ lệ chính xác</span></div>' +
+      '  </div>' +
+      '  <div class="hero-progress-row"><span>Tiến độ hoàn thành</span><span>' + sum.overallProgress + '%</span></div>' +
+      '  <div class="progress-track"><div class="progress-fill" style="width:' + sum.overallProgress + '%"></div></div>' +
+      '</section>';
+
+    // Continue Learning banner
+    if (savedSession && !savedSession.submitted && savedSession.items && savedSession.items.length > 0) {
+      const doneCount = savedSession.items.filter(
+        (it) => it.userAnswer !== null && it.userAnswer !== undefined && String(it.userAnswer).trim() !== ''
+      ).length;
+      html +=
+        '<div class="card continue-card">' +
+        '  <div>' +
+        '    <span class="pill pill-warning" style="margin-bottom:6px">Tiếp tục học</span>' +
+        '    <div style="font-weight:800;font-size:0.95rem">' + escapeHtml(savedSession.title) + '</div>' +
+        '    <div style="font-size:0.8rem;color:var(--text-light)">Đã trả lời ' + doneCount + '/' + savedSession.items.length + ' câu</div>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-primary btn-sm" id="btn-continue-session">Tiếp tục</button>' +
+        '</div>';
+    }
+
+    // PWA Install Banner (ẩn nếu đã mở standalone)
+    if (!installState.isStandalone) {
+      html +=
+        '<div class="install-banner">' +
+        '  <div class="install-banner-text">' +
+        '    <strong>Cài đặt ứng dụng ENG8 trên Android</strong>' +
+        '    <span>Mở toàn màn hình từ màn hình chính &amp; học ngoại tuyến không cần mạng.</span>' +
+        '  </div>' +
+        '  <button type="button" class="btn btn-primary btn-sm" id="btn-home-install">CÀI ĐẶT ỨNG DỤNG</button>' +
+        '</div>';
+    }
+
+    // 3 mục chính
+    html +=
+      '<div class="section-heading"><h2>3 chuyên đề chính</h2><span>41 câu chuẩn DOCX</span></div>' +
+      '<div class="module-grid">' +
+      renderHomeModuleCard('pronunciation', 'Aa', 'pron', 'Pronunciation', 'Phát âm • 10 câu (gạch chân chuẩn)', sum.sections.pronunciation) +
+      renderHomeModuleCard('stress', 'ˈA', 'stress', 'Word Stress', 'Nhấn âm • 10 câu (IPA & trọng âm)', sum.sections.stress) +
+      renderHomeModuleCard('wordform', 'WF', 'wf', 'Word Form', 'Biến đổi từ • 21 câu (điền từ trực tiếp)', sum.sections.wordform) +
+      '</div>';
+
+    // Tiện ích bổ sung
+    html +=
+      '<div class="section-heading"><h2>Tiện ích học tập</h2><span>Hoạt động ngoại tuyến</span></div>' +
+      '<div class="utility-grid">' +
+      '  <button type="button" class="utility-tile" data-action="open-mixed">' +
+      '    <span class="utility-title">Đề tổng hợp (Mixed)</span>' +
+      '    <span class="utility-sub">Trộn cả 3 phần, chọn số câu</span>' +
+      '  </button>' +
+      '  <button type="button" class="utility-tile" data-action="open-random">' +
+      '    <span class="utility-title">Đề ngẫu nhiên</span>' +
+      '    <span class="utility-sub">Tạo nhanh đề không lặp câu</span>' +
+      '  </button>' +
+      '  <button type="button" class="utility-tile" data-action="open-favorites">' +
+      '    <span class="utility-title">Câu yêu thích (' + sum.favoritesCount + ')</span>' +
+      '    <span class="utility-sub">Ôn riêng các câu đã đánh dấu</span>' +
+      '  </button>' +
+      '  <button type="button" class="utility-tile" data-action="open-ipa">' +
+      '    <span class="utility-title">Từ điển IPA (' + global.ENG8_DATA.ipaVocabulary.length + ')</span>' +
+      '    <span class="utility-sub">Phiên âm chuẩn &amp; nghe phát âm</span>' +
+      '  </button>' +
+      '  <button type="button" class="utility-tile" data-action="open-wordfamily">' +
+      '    <span class="utility-title">Họ từ (Word Family)</span>' +
+      '    <span class="utility-sub">Danh / Động / Tính / Trạng từ</span>' +
+      '  </button>' +
+      '  <button type="button" class="utility-tile" data-action="open-timer">' +
+      '    <span class="utility-title">Đồng hồ học tập</span>' +
+      '    <span class="utility-sub">Đếm ngược, tạm dừng &amp; tiếp tục</span>' +
+      '  </button>' +
+      '</div>';
+
+    // Lịch sử làm bài gần đây
+    html += '<div class="section-heading"><h2>Lịch sử làm bài gần đây</h2><span>' + sum.history.length + ' lượt</span></div>';
+    if (sum.history.length === 0) {
+      html += '<div class="card"><div class="empty-state" style="padding:16px">Chưa có bài làm nào được hoàn thành. Hãy chọn một chuyên đề ở trên để bắt đầu!</div></div>';
+    } else {
+      html += sum.history
+        .slice(0, 4)
+        .map((h, i) => renderHistoryCard(h, i))
+        .join('');
+    }
+
+    mainEl.innerHTML = html;
+
+    // Bind events
+    const contBtn = document.getElementById('btn-continue-session');
+    if (contBtn) {
+      contBtn.addEventListener('click', () => {
+        activeSession = global.ENG8_STORAGE.getActiveSession();
+        if (activeSession) startQuizView();
+      });
+    }
+    const homeInstallBtn = document.getElementById('btn-home-install');
+    if (homeInstallBtn) homeInstallBtn.addEventListener('click', handleInstallClick);
+
+    mainEl.querySelectorAll('[data-start-section]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sec = btn.getAttribute('data-start-section');
+        const mode = btn.getAttribute('data-start-mode');
+        startSectionQuiz(sec, mode);
+      });
+    });
+
+    mainEl.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.getAttribute('data-action');
+        if (act === 'open-mixed') openMixedConfigModal('mixed');
+        else if (act === 'open-random') openMixedConfigModal('random');
+        else if (act === 'open-favorites') navigate('favorites');
+        else if (act === 'open-ipa') navigate('ipa');
+        else if (act === 'open-wordfamily') navigate('wordfamily');
+        else if (act === 'open-timer') openStudyTimerModal();
+      });
+    });
+
+    bindHistoryReviewButtons();
+  }
+
+  function renderHomeModuleCard(sectionKey, iconText, iconClass, title, desc, secStats) {
+    return (
+      '<article class="module-card">' +
+      '  <div class="module-head">' +
+      '    <div class="module-icon ' + iconClass + '">' + iconText + '</div>' +
+      '    <div>' +
+      '      <h3 class="module-title">' + title + '</h3>' +
+      '      <p class="module-desc">' + desc + '</p>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div style="font-size:0.78rem;color:var(--text-muted);display:flex;justify-content:space-between">' +
+      '    <span>Tiến độ: ' + secStats.practiced + '/' + secStats.total + '</span>' +
+      '    <span>Chính xác: ' + secStats.accuracy + '%</span>' +
+      '  </div>' +
+      '  <div class="progress-track"><div class="progress-fill" style="width:' + secStats.progressPercent + '%"></div></div>' +
+      '  <div class="module-actions">' +
+      '    <button type="button" class="btn btn-primary btn-sm" data-start-section="' + sectionKey + '" data-start-mode="practice">Luyện tập</button>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" data-start-section="' + sectionKey + '" data-start-mode="exam">Kiểm tra</button>' +
+      '  </div>' +
+      '</article>'
+    );
+  }
+
+  function renderHistoryCard(h, idx) {
+    return (
+      '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">' +
+      '  <div>' +
+      '    <div style="font-weight:800;font-size:0.92rem">' + escapeHtml(h.title) + '</div>' +
+      '    <div style="font-size:0.78rem;color:var(--text-light)">' +
+      (h.mode === 'exam' ? 'Kiểm tra' : 'Luyện tập') + ' • ' + h.correct + '/' + h.total + ' đúng (' + h.accuracy + '%) • ' + formatDate(h.completedAt) +
+      '    </div>' +
+      '  </div>' +
+      '  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
+      '    <span class="pill ' + (h.score10 >= 7.5 ? 'pill-success' : h.score10 >= 5 ? 'pill-warning' : 'pill-danger') + '">' + h.score10.toFixed(1) + '/10</span>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" data-review-history="' + idx + '">Xem lại</button>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function bindHistoryReviewButtons() {
+    const history = global.ENG8_STORAGE.getState().history || [];
+    mainEl.querySelectorAll('[data-review-history]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-review-history'), 10);
+        if (history[idx]) {
+          activeResult = history[idx];
+          navigate('review');
+        }
+      });
+    });
+  }
+
+  /* ========================================================================
+     2. TAB PRACTICE – CHỌN CHẾ ĐỘ LUYỆN TẬP / KIỂM TRA / ĐỀ TỔNG HỢP
+     ======================================================================== */
+  function renderPracticeHub() {
+    const html =
+      '<div class="section-heading" style="margin-top:0"><h2>Chọn chế độ học tập</h2><span>41 câu chuẩn gốc</span></div>' +
+      '<div class="card">' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">1. Practice Mode – Luyện tập từng phần</h3>' +
+      '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Phản hồi ngay sau từng câu, hiển thị đáp án, IPA, phần gạch chân và giải thích tiếng Việt. Cho phép làm lại từng câu.</p>' +
+      '  <div style="display:grid;grid-template-columns:1fr;gap:8px">' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="pronunciation|practice">Pronunciation – Phát âm (10 câu)</button>' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="stress|practice">Word Stress – Nhấn âm (10 câu)</button>' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="wordform|practice">Word Form – Biến đổi từ (21 câu)</button>' +
+      '    <button type="button" class="btn btn-secondary btn-block" data-p="all|practice">Luyện tập toàn bộ 41 câu</button>' +
+      '  </div>' +
+      '</div>' +
+      '<div class="card">' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">2. Exam Mode – Kiểm tra tính điểm thang 10</h3>' +
+      '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Không tiết lộ đáp án trước khi nộp bài. Có đồng hồ đếm ngược, đánh dấu câu xem lại, bảng điều hướng câu hỏi và cảnh báo câu bỏ sót.</p>' +
+      '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
+      '    <button type="button" class="btn btn-secondary" data-p="pronunciation|exam">Thi Phát âm (10)</button>' +
+      '    <button type="button" class="btn btn-secondary" data-p="stress|exam">Thi Nhấn âm (10)</button>' +
+      '    <button type="button" class="btn btn-secondary" data-p="wordform|exam">Thi Word Form (21)</button>' +
+      '    <button type="button" class="btn btn-primary" data-p="all|exam">Thi Đủ 41 câu</button>' +
+      '  </div>' +
+      '</div>' +
+      '<div class="card">' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">3. Mixed Mode &amp; Random Quiz – Đề tổng hợp ngẫu nhiên</h3>' +
+      '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Kết hợp cả 3 chuyên đề, chọn số lượng câu, tùy chọn xáo trộn câu hỏi và phương án mà không lặp câu hay sai đáp án.</p>' +
+      '  <button type="button" class="btn btn-success btn-block" id="btn-open-mixed-hub">Tùy chỉnh &amp; Tạo đề tổng hợp</button>' +
+      '</div>';
+
+    mainEl.innerHTML = html;
+
+    mainEl.querySelectorAll('[data-p]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const parts = btn.getAttribute('data-p').split('|');
+        startSectionQuiz(parts[0], parts[1]);
+      });
+    });
+
+    const mixBtn = document.getElementById('btn-open-mixed-hub');
+    if (mixBtn) mixBtn.addEventListener('click', () => openMixedConfigModal('mixed'));
+  }
+
+  function startSectionQuiz(section, mode) {
+    const settings = global.ENG8_STORAGE.getSettings();
+    const titleMap = {
+      pronunciation: 'Pronunciation – Phát âm',
+      stress: 'Word Stress – Nhấn âm',
+      wordform: 'Word Form – Biến đổi từ',
+      all: 'Toàn bộ 41 câu ENGLISH 8'
+    };
+    const title = (mode === 'exam' ? 'Kiểm tra: ' : 'Luyện tập: ') + (titleMap[section] || 'Tổng hợp');
+    activeSession = global.ENG8_QUIZ.createSession({
+      mode,
+      source: section,
+      title,
+      timerEnabled: mode === 'exam' ? settings.examTimerEnabled : false,
+      timerMinutes: section === 'all' ? 25 : 15
+    });
+    startQuizView();
+  }
+
+  function openMixedConfigModal(sourceType) {
+    const settings = global.ENG8_STORAGE.getSettings();
+    const title = sourceType === 'random' ? 'Tạo đề ngẫu nhiên (Random Quiz)' : 'Tạo đề tổng hợp (Mixed Mode)';
+    const bodyHtml =
+      '<div class="setting-row">' +
+      '  <div class="setting-label"><strong>Chế độ làm bài</strong><span>Luyện tập (xem ngay) hoặc Kiểm tra</span></div>' +
+      '  <div class="segmented" id="mix-mode-seg">' +
+      '    <button type="button" data-val="practice" class="active">Luyện tập</button>' +
+      '    <button type="button" data-val="exam">Kiểm tra</button>' +
+      '  </div>' +
+      '</div>' +
+      '<div class="setting-row">' +
+      '  <div class="setting-label"><strong>Số lượng câu hỏi</strong><span>Tối đa 41 câu từ tài liệu gốc</span></div>' +
+      '  <select id="mix-count" style="padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2)">' +
+      '    <option value="10">10 câu</option>' +
+      '    <option value="20" selected>20 câu</option>' +
+      '    <option value="30">30 câu</option>' +
+      '    <option value="41">Đủ 41 câu</option>' +
+      '  </select>' +
+      '</div>' +
+      '<div class="setting-row">' +
+      '  <div class="setting-label"><strong>Xáo trộn thứ tự phương án A/B/C/D</strong><span>Giữ nguyên đáp án chính xác</span></div>' +
+      '  <button type="button" class="switch ' + (settings.shuffleOptions ? 'on' : '') + '" id="mix-shuf-opt" aria-label="Xáo trộn phương án"></button>' +
+      '</div>' +
+      '<div class="setting-row">' +
+      '  <div class="setting-label"><strong>Bật đồng hồ đếm ngược (khi Kiểm tra)</strong><span>15 phút</span></div>' +
+      '  <button type="button" class="switch ' + (settings.examTimerEnabled ? 'on' : '') + '" id="mix-timer" aria-label="Bật đồng hồ"></button>' +
+      '</div>' +
+      '<button type="button" class="btn btn-primary btn-block" id="btn-start-mixed-now" style="margin-top:12px">Bắt đầu làm bài</button>';
+
+    openModal(title, bodyHtml, (root) => {
+      let chosenMode = 'practice';
+      let shufOpt = settings.shuffleOptions;
+      let timerOn = settings.examTimerEnabled;
+
+      root.querySelectorAll('#mix-mode-seg button').forEach((b) => {
+        b.addEventListener('click', () => {
+          root.querySelectorAll('#mix-mode-seg button').forEach((x) => x.classList.remove('active'));
+          b.classList.add('active');
+          chosenMode = b.getAttribute('data-val');
+        });
+      });
+
+      const shufBtn = root.querySelector('#mix-shuf-opt');
+      shufBtn.addEventListener('click', () => {
+        shufOpt = !shufOpt;
+        shufBtn.classList.toggle('on', shufOpt);
+      });
+
+      const timerBtn = root.querySelector('#mix-timer');
+      timerBtn.addEventListener('click', () => {
+        timerOn = !timerOn;
+        timerBtn.classList.toggle('on', timerOn);
+      });
+
+      root.querySelector('#btn-start-mixed-now').addEventListener('click', () => {
+        const count = parseInt(root.querySelector('#mix-count').value, 10) || 20;
+        closeModal();
+        activeSession = global.ENG8_QUIZ.createSession({
+          mode: chosenMode,
+          source: sourceType,
+          title: (sourceType === 'random' ? 'Đề ngẫu nhiên ' : 'Đề tổng hợp ') + count + ' câu',
+          count,
+          shuffleQuestions: true,
+          shuffleOptions: shufOpt,
+          timerEnabled: chosenMode === 'exam' && timerOn,
+          timerMinutes: count >= 30 ? 25 : 15
+        });
+        startQuizView();
+      });
+    });
+  }
+
+  /* ========================================================================
+     3. MÀN HÌNH LÀM BÀI (QUIZ VIEW: PRACTICE & EXAM)
+     ======================================================================== */
+  function startQuizView() {
+    if (!activeSession || !activeSession.items || activeSession.items.length === 0) {
+      showToast('Không có câu hỏi nào để bắt đầu.');
+      navigate('home');
+      return;
+    }
+    stopExamTimer();
+    if (activeSession.mode === 'exam' && activeSession.timerEnabled && !activeSession.submitted) {
+      examTimerInterval = setInterval(() => {
+        if (!activeSession || activeSession.submitted) {
+          stopExamTimer();
+          return;
+        }
+        activeSession.remainingSeconds -= 1;
+        global.ENG8_STORAGE.saveActiveSession(activeSession);
+        const tEl = document.getElementById('exam-countdown-text');
+        if (tEl) tEl.textContent = formatSeconds(activeSession.remainingSeconds);
+        if (activeSession.remainingSeconds <= 0) {
+          stopExamTimer();
+          showToast('Hết giờ làm bài! Hệ thống tự động nộp và chấm điểm.');
+          finishQuizSession();
+        }
+      }, 1000);
+    }
+    navigate('quiz');
+  }
+
+  function renderQuiz() {
+    if (!activeSession) {
+      navigate('home');
+      return;
+    }
+    const idx = activeSession.currentIndex;
+    const item = activeSession.items[idx];
+    const q = global.ENG8_DATA.getById(item.questionId);
+    const total = activeSession.items.length;
+    const isPractice = activeSession.mode === 'practice';
+    const isFav = global.ENG8_STORAGE.isFavorite(q.id);
+    const pct = Math.round(((idx + 1) / total) * 100);
+
+    let html = '';
+
+    // Top bar: exit, navigator, timer
+    html +=
+      '<div class="quiz-topbar">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-quiz-back">← Lưu &amp; Thoát</button>' +
+      '  <div class="quiz-meta-row">' +
+      (activeSession.mode === 'exam' && activeSession.timerEnabled
+        ? '<span class="pill pill-warning">⏱ <span id="exam-countdown-text">' + formatSeconds(activeSession.remainingSeconds) + '</span></span>'
+        : '') +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btn-open-navigator">Câu ' + (idx + 1) + '/' + total + ' ▾</button>' +
+      '  </div>' +
+      '</div>';
+
+    // Progress bar
+    html +=
+      '<div style="margin-bottom:14px">' +
+      '  <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--text-light);margin-bottom:5px">' +
+      '    <span>' + escapeHtml(activeSession.title) + '</span>' +
+      '    <span>' + pct + '%</span>' +
+      '  </div>' +
+      '  <div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+      '</div>';
+
+    // Question card
+    html +=
+      '<section class="question-card">' +
+      '  <div class="q-header">' +
+      '    <span class="pill pill-primary">' + escapeHtml(SECTION_LABELS[q.section]) + ' • Câu ' + q.number + '</span>' +
+      '    <div style="display:flex;gap:6px">' +
+      '      <button type="button" class="icon-btn" id="btn-toggle-flag" title="Đánh dấu xem lại" style="' +
+      (item.flagged ? 'background:var(--warning-soft);color:var(--warning)' : '') +
+      '">⚑</button>' +
+      '      <button type="button" class="icon-btn" id="btn-toggle-fav" title="Yêu thích" style="' +
+      (isFav ? 'background:var(--warning-soft);color:var(--warning)' : '') +
+      '">' + (isFav ? '★' : '☆') + '</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <p class="q-instruction">' + escapeHtml(q.instruction) + '</p>';
+
+    if (q.section === 'pronunciation' || q.section === 'stress') {
+      const dispOpts = global.ENG8_QUIZ.getDisplayedOptions(q, item);
+      html += '<div class="options-list">';
+      dispOpts.forEach((opt) => {
+        let cls = 'option-btn';
+        const isSelected = item.userAnswer === opt.key;
+        if (isPractice && item.checked) {
+          if (opt.key === q.answer) cls += ' correct';
+          else if (isSelected && opt.key !== q.answer) cls += ' wrong';
+        } else if (isSelected) {
+          cls += ' selected';
+        }
+        html +=
+          '<div class="option-row">' +
+          '  <button type="button" class="' + cls + '" data-opt-key="' + opt.key + '" ' +
+          (isPractice && item.checked ? 'disabled' : '') +
+          '>' +
+          '    <span class="option-letter">' + opt.displayKey + '</span>' +
+          '    <span class="option-word">' + formatOptionWord(q, opt) + '</span>' +
+          '  </button>' +
+          '  <button type="button" class="tts-btn" data-speak="' + escapeHtml(opt.word) + '" aria-label="Nghe phát âm ' + escapeHtml(opt.word) + '">' +
+          speakerIconSvg() +
+          '  </button>' +
+          '</div>';
+      });
+      html += '</div>';
+    } else if (q.section === 'wordform') {
+      const val = item.userAnswer || '';
+      let inputCls = 'wf-input';
+      if (isPractice && item.checked) {
+        inputCls += item.isCorrect ? ' correct' : ' wrong';
+      }
+      html +=
+        '<p class="q-sentence">' +
+        escapeHtml(q.sentence) +
+        ' <span class="q-root-badge">(' + escapeHtml(q.rootWord) + ')</span>' +
+        '</p>' +
+        '<div class="wf-input-wrap">' +
+        '  <input type="text" id="wf-answer-input" class="' + inputCls + '" value="' + escapeHtml(val) + '" placeholder="Nhập dạng đúng của từ trong ngoặc..." autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" ' +
+        (isPractice && item.checked ? 'disabled' : '') +
+        ' />' +
+        (isPractice && !item.checked
+          ? '<button type="button" class="btn btn-primary btn-block" id="btn-check-wf">Kiểm tra đáp án</button>'
+          : '') +
+        '</div>';
+    }
+
+    // Feedback box (CHỈ hiển thị trong Practice Mode sau khi đã trả lời)
+    if (isPractice && item.checked) {
+      html += renderPracticeFeedback(q, item);
+    }
+
+    html += '</section>';
+
+    // Navigation Footer
+    html +=
+      '<div class="quiz-footer-nav">' +
+      '  <button type="button" class="btn btn-secondary" id="btn-prev-q" ' + (idx === 0 ? 'disabled' : '') + '>← Câu trước</button>';
+
+    if (idx < total - 1) {
+      html += '  <button type="button" class="btn btn-primary" id="btn-next-q">Câu tiếp →</button>';
+    } else {
+      html += '  <button type="button" class="btn btn-success" id="btn-finish-quiz">' +
+        (isPractice ? 'Hoàn thành &amp; Xem điểm' : 'Nộp bài &amp; Chấm điểm') +
+        '</button>';
+    }
+    html += '</div>';
+
+    if (activeSession.mode === 'exam' && idx < total - 1) {
+      html +=
+        '<button type="button" class="btn btn-success btn-block" id="btn-submit-exam-early" style="margin-top:10px">Nộp bài kiểm tra</button>';
+    }
+
+    mainEl.innerHTML = html;
+
+    // Bindings
+    document.getElementById('btn-quiz-back').addEventListener('click', () => {
+      global.ENG8_STORAGE.saveActiveSession(activeSession);
+      showToast('Đã lưu tiến độ! Bạn có thể tiếp tục bất kỳ lúc nào.');
+      navigate('home');
+    });
+
+    document.getElementById('btn-open-navigator').addEventListener('click', openQuestionNavigatorModal);
+
+    document.getElementById('btn-toggle-flag').addEventListener('click', () => {
+      const flagged = global.ENG8_QUIZ.toggleFlag(activeSession, idx);
+      showToast(flagged ? 'Đã đánh dấu câu cần xem lại.' : 'Đã bỏ đánh dấu xem lại.');
+      renderQuiz();
+    });
+
+    document.getElementById('btn-toggle-fav').addEventListener('click', () => {
+      const fav = global.ENG8_STORAGE.toggleFavorite(q.id);
+      showToast(fav ? 'Đã lưu vào Câu hỏi yêu thích.' : 'Đã bỏ khỏi Câu hỏi yêu thích.');
+      renderQuiz();
+    });
+
+    mainEl.querySelectorAll('[data-speak]').forEach((btn) => {
+      btn.addEventListener('click', () => speakText(btn.getAttribute('data-speak')));
+    });
+
+    // MCQ option click
+    mainEl.querySelectorAll('[data-opt-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-opt-key');
+        if (isPractice) {
+          global.ENG8_QUIZ.answerPracticeItem(activeSession, idx, key);
+          updateGlobalBadges();
+          renderQuiz();
+        } else {
+          global.ENG8_QUIZ.setExamAnswer(activeSession, idx, key);
+          renderQuiz();
+        }
+      });
+    });
+
+    // Word Form input
+    const wfInput = document.getElementById('wf-answer-input');
+    if (wfInput) {
+      if (!isPractice) {
+        wfInput.addEventListener('input', () => {
+          global.ENG8_QUIZ.setExamAnswer(activeSession, idx, wfInput.value);
+        });
+      }
+      wfInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (isPractice && !item.checked) {
+            handleCheckWordForm(idx);
+          } else if (!isPractice && idx < total - 1) {
+            activeSession.currentIndex += 1;
+            global.ENG8_STORAGE.saveActiveSession(activeSession);
+            renderQuiz();
+          }
+        }
+      });
+    }
+
+    const checkWfBtn = document.getElementById('btn-check-wf');
+    if (checkWfBtn) {
+      checkWfBtn.addEventListener('click', () => handleCheckWordForm(idx));
+    }
+
+    const retryBtn = document.getElementById('btn-retry-question');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        global.ENG8_QUIZ.retryPracticeItem(activeSession, idx);
+        renderQuiz();
+      });
+    }
+
+    const prevBtn = document.getElementById('btn-prev-q');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (activeSession.currentIndex > 0) {
+          activeSession.currentIndex -= 1;
+          global.ENG8_STORAGE.saveActiveSession(activeSession);
+          renderQuiz();
+        }
+      });
+    }
+
+    const nextBtn = document.getElementById('btn-next-q');
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (activeSession.currentIndex < total - 1) {
+          activeSession.currentIndex += 1;
+          global.ENG8_STORAGE.saveActiveSession(activeSession);
+          renderQuiz();
+        }
+      });
+    }
+
+    const finishBtn = document.getElementById('btn-finish-quiz');
+    if (finishBtn) finishBtn.addEventListener('click', confirmSubmitQuiz);
+    const earlyBtn = document.getElementById('btn-submit-exam-early');
+    if (earlyBtn) earlyBtn.addEventListener('click', confirmSubmitQuiz);
+  }
+
+  function handleCheckWordForm(idx) {
+    const wfInput = document.getElementById('wf-answer-input');
+    const raw = wfInput ? wfInput.value : '';
+    if (!raw.trim()) {
+      showToast('Vui lòng nhập đáp án trước khi kiểm tra.');
+      if (wfInput) wfInput.focus();
+      return;
+    }
+    global.ENG8_QUIZ.answerPracticeItem(activeSession, idx, raw);
+    updateGlobalBadges();
+    renderQuiz();
+  }
+
+  function renderPracticeFeedback(q, item) {
+    const isCorrect = item.isCorrect;
+    let html =
+      '<div class="feedback-box ' + (isCorrect ? 'correct' : 'wrong') + '">' +
+      '  <div class="feedback-title">' +
+      (isCorrect ? '✓ Chính xác!' : '✕ Chưa chính xác!') +
+      '  </div>';
+
+    if (q.section === 'pronunciation' || q.section === 'stress') {
+      const dispOpts = global.ENG8_QUIZ.getDisplayedOptions(q, item);
+      const correctOpt = dispOpts.find((o) => o.key === q.answer) || q.options.find((o) => o.key === q.answer);
+      html +=
+        '<div style="font-size:0.88rem;margin-bottom:6px">Đáp án đúng: <strong>' +
+        (correctOpt ? correctOpt.displayKey + '. ' + formatOptionWord(q, correctOpt) : q.answer) +
+        '</strong></div>' +
+        '<div class="feedback-ipa-list">' +
+        dispOpts
+          .map(
+            (o) =>
+              '<div class="ipa-chip">' +
+              '  <span><strong>' + o.displayKey + '.</strong> ' + formatOptionWord(q, o) +
+              (o.stress ? ' <small>(âm ' + o.stress + ')</small>' : '') +
+              '</span>' +
+              '  <span class="ipa-code">' + escapeHtml(o.ipa) + '</span>' +
+              '</div>'
+          )
+          .join('') +
+        '</div>';
+    } else {
+      html +=
+        '<div style="font-size:0.9rem;margin-bottom:6px">Đáp án chính xác: <strong>' +
+        escapeHtml(q.answer) +
+        '</strong> <span class="ipa-code">' + escapeHtml(q.ipa) + '</span> ' +
+        '<button type="button" class="btn btn-secondary btn-sm" style="min-height:28px;padding:2px 8px;margin-left:4px" data-speak="' + escapeHtml(q.answer) + '">🔊 Nghe</button>' +
+        '</div>' +
+        '<div style="font-size:0.84rem;margin-bottom:4px"><strong>Từ loại:</strong> ' + escapeHtml(q.pos) + ' — <em>' + escapeHtml(q.meaning) + '</em></div>' +
+        '<div style="font-size:0.84rem;margin-bottom:6px"><strong>Dịch câu:</strong> ' + escapeHtml(q.translation) + '</div>';
+    }
+
+    html +=
+      '<div style="font-size:0.86rem;line-height:1.55">' + escapeHtml(q.explanation) + '</div>' +
+      '<div style="margin-top:10px">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-retry-question">↺ Làm lại câu này</button>' +
+      '</div>' +
+      '</div>';
+
+    return html;
+  }
+
+  function openQuestionNavigatorModal() {
+    if (!activeSession) return;
+    const gridHtml =
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:0.78rem;color:var(--text-muted);margin-bottom:8px">' +
+      '  <span><strong style="color:var(--primary)">■</strong> Đã làm</span>' +
+      '  <span><strong style="color:var(--border)">■</strong> Chưa làm</span>' +
+      '  <span><strong style="color:var(--warning)">●</strong> Đánh dấu xem lại</span>' +
+      '</div>' +
+      '<div class="nav-grid">' +
+      activeSession.items
+        .map((it, i) => {
+          const answered = it.userAnswer !== null && it.userAnswer !== undefined && String(it.userAnswer).trim() !== '';
+          const cls =
+            'nav-num-btn' +
+            (answered ? ' answered' : '') +
+            (i === activeSession.currentIndex ? ' current' : '') +
+            (it.flagged ? ' flagged' : '');
+          return '<button type="button" class="' + cls + '" data-jump-idx="' + i + '">' + (i + 1) + '</button>';
+        })
+        .join('') +
+      '</div>';
+
+    openModal('Điều hướng câu hỏi', gridHtml, (root) => {
+      root.querySelectorAll('[data-jump-idx]').forEach((b) => {
+        b.addEventListener('click', () => {
+          activeSession.currentIndex = parseInt(b.getAttribute('data-jump-idx'), 10);
+          global.ENG8_STORAGE.saveActiveSession(activeSession);
+          closeModal();
+          renderQuiz();
+        });
+      });
+    });
+  }
+
+  function confirmSubmitQuiz() {
+    if (!activeSession) return;
+    const unanswered = activeSession.items.filter(
+      (it) => it.userAnswer === null || it.userAnswer === undefined || String(it.userAnswer).trim() === ''
+    ).length;
+
+    if (unanswered > 0) {
+      openModal(
+        'Cảnh báo còn câu chưa trả lời',
+        '<p style="margin-top:0">Bạn còn <strong>' + unanswered + ' câu chưa trả lời</strong>. Bạn có chắc chắn muốn nộp bài ngay không?</p>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+          '  <button type="button" class="btn btn-secondary" id="btn-cancel-submit">Quay lại làm tiếp</button>' +
+          '  <button type="button" class="btn btn-primary" id="btn-confirm-submit">Nộp bài ngay</button>' +
+          '</div>',
+        (root) => {
+          root.querySelector('#btn-cancel-submit').addEventListener('click', closeModal);
+          root.querySelector('#btn-confirm-submit').addEventListener('click', () => {
+            closeModal();
+            finishQuizSession();
+          });
+        }
+      );
+    } else {
+      finishQuizSession();
+    }
+  }
+
+  function finishQuizSession() {
+    stopExamTimer();
+    activeResult = global.ENG8_QUIZ.submitSession(activeSession);
+    updateGlobalBadges();
+    navigate('result');
+  }
+
+  /* ========================================================================
+     4. KẾT QUẢ & XEM LẠI ĐÁP ÁN (SCORE SYSTEM & ANSWER REVIEW)
+     ======================================================================== */
+  function renderResult() {
+    if (!activeResult) {
+      navigate('home');
+      return;
+    }
+    const r = activeResult;
+    const html =
+      '<section class="card" style="text-align:center;padding:24px 18px">' +
+      '  <div class="score-circle">' +
+      '    <strong>' + r.score10.toFixed(1) + '</strong>' +
+      '    <span>THANG 10</span>' +
+      '  </div>' +
+      '  <h2 style="margin:0 0 6px;font-size:1.25rem">' + escapeHtml(r.remark.title) + '</h2>' +
+      '  <p style="margin:0 0 16px;font-size:0.9rem;color:var(--text-muted)">' + escapeHtml(r.remark.message) + '</p>' +
+      '  <div class="hero-stats" style="margin-bottom:18px">' +
+      '    <div class="card" style="margin:0;padding:10px;background:var(--success-soft)"><strong style="color:var(--success);font-size:1.15rem;display:block">' + r.correct + '</strong><span style="font-size:0.75rem">Câu đúng</span></div>' +
+      '    <div class="card" style="margin:0;padding:10px;background:var(--danger-soft)"><strong style="color:var(--danger);font-size:1.15rem;display:block">' + r.wrong + '</strong><span style="font-size:0.75rem">Câu sai / bỏ trống</span></div>' +
+      '    <div class="card" style="margin:0;padding:10px;background:var(--primary-soft)"><strong style="color:var(--primary);font-size:1.15rem;display:block">' + r.accuracy + '%</strong><span style="font-size:0.75rem">Chính xác</span></div>' +
+      '  </div>' +
+      '  <div style="display:grid;grid-template-columns:1fr;gap:10px">' +
+      '    <button type="button" class="btn btn-primary btn-block" id="btn-go-review">Xem lại chi tiết đáp án (' + r.total + ' câu)</button>' +
+      '    <button type="button" class="btn btn-secondary btn-block" id="btn-retry-same">Làm lại bài này</button>' +
+      '    <button type="button" class="btn btn-secondary btn-block" id="btn-result-home">Về Trang chủ</button>' +
+      '  </div>' +
+      '</section>';
+
+    mainEl.innerHTML = html;
+
+    document.getElementById('btn-go-review').addEventListener('click', () => navigate('review'));
+    document.getElementById('btn-result-home').addEventListener('click', () => navigate('home'));
+    document.getElementById('btn-retry-same').addEventListener('click', () => {
+      activeSession = global.ENG8_QUIZ.createSession({
+        mode: r.mode,
+        source: r.source,
+        title: r.title,
+        count: r.total
+      });
+      startQuizView();
+    });
+  }
+
+  function renderReview() {
+    if (!activeResult || !activeResult.reviewItems) {
+      navigate('home');
+      return;
+    }
+    const r = activeResult;
+    let html =
+      '<div class="quiz-topbar">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-review-back">← Quay lại</button>' +
+      '  <span class="pill pill-primary">' + r.score10.toFixed(1) + '/10 (' + r.correct + '/' + r.total + ')</span>' +
+      '</div>' +
+      '<div class="section-heading" style="margin-top:0"><h2>Xem lại đáp án</h2><span>' + escapeHtml(r.title) + '</span></div>';
+
+    r.reviewItems.forEach((ri) => {
+      const q = global.ENG8_DATA.getById(ri.questionId);
+      if (!q) return;
+      html += renderReviewQuestionCard(q, ri);
+    });
+
+    mainEl.innerHTML = html;
+    document.getElementById('btn-review-back').addEventListener('click', () => navigate('statistics'));
+    mainEl.querySelectorAll('[data-speak]').forEach((b) => {
+      b.addEventListener('click', () => speakText(b.getAttribute('data-speak')));
+    });
+  }
+
+  function renderReviewQuestionCard(q, ri) {
+    let body = '';
+    if (q.section === 'pronunciation' || q.section === 'stress') {
+      const dispOpts = global.ENG8_QUIZ.getDisplayedOptions(q, { optionOrder: ri.optionOrder });
+      const userOpt = dispOpts.find((o) => o.key === ri.userAnswer);
+      const corrOpt = dispOpts.find((o) => o.key === q.answer);
+      body +=
+        '<div class="feedback-ipa-list">' +
+        dispOpts
+          .map(
+            (o) =>
+              '<div class="ipa-chip" style="' +
+              (o.key === q.answer ? 'border-color:var(--success);background:var(--success-soft)' : '') +
+              '">' +
+              '  <span><strong>' + o.displayKey + '.</strong> ' + formatOptionWord(q, o) +
+              (o.stress ? ' <small>(âm ' + o.stress + ')</small>' : '') +
+              '</span>' +
+              '  <span class="ipa-code">' + escapeHtml(o.ipa) + '</span>' +
+              '</div>'
+          )
+          .join('') +
+        '</div>' +
+        '<div style="font-size:0.84rem;margin:6px 0">Bạn chọn: <strong>' +
+        (userOpt ? userOpt.displayKey + '. ' + formatOptionWord(q, userOpt) : 'Chưa trả lời') +
+        '</strong> • Đáp án đúng: <strong style="color:var(--success)">' +
+        (corrOpt ? corrOpt.displayKey + '. ' + formatOptionWord(q, corrOpt) : q.answer) +
+        '</strong></div>';
+    } else {
+      body +=
+        '<p class="q-sentence" style="font-size:0.95rem;margin-bottom:8px">' +
+        escapeHtml(q.sentence) +
+        ' <span class="q-root-badge">(' + escapeHtml(q.rootWord) + ')</span></p>' +
+        '<div style="font-size:0.84rem;margin:6px 0">Bạn nhập: <strong>' +
+        (ri.userAnswer ? escapeHtml(ri.userAnswer) : 'Chưa trả lời') +
+        '</strong> • Đáp án đúng: <strong style="color:var(--success)">' +
+        escapeHtml(q.answer) +
+        '</strong> <span class="ipa-code">' + escapeHtml(q.ipa) + '</span></div>';
+    }
+
+    return (
+      '<article class="card" style="border-left:4px solid ' + (ri.isCorrect ? 'var(--success)' : 'var(--danger)') + '">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
+      '    <span class="pill">' + escapeHtml(SECTION_LABELS[q.section]) + ' • Câu ' + q.number + '</span>' +
+      '    <span class="pill ' + (ri.isCorrect ? 'pill-success' : 'pill-danger') + '">' + (ri.isCorrect ? 'Đúng' : 'Sai') + '</span>' +
+      '  </div>' +
+      body +
+      '  <div style="font-size:0.83rem;color:var(--text-muted);margin-top:6px">' + escapeHtml(q.explanation) + '</div>' +
+      '</article>'
+    );
+  }
+
+  /* ========================================================================
+     5. SỔ TAY LỖI SAI (MISTAKE NOTEBOOK) & CÂU HỎI YÊU THÍCH (FAVORITES)
+     ======================================================================== */
+  function renderMistakes() {
+    const ids = global.ENG8_STORAGE.getState().mistakes || [];
+    const list = ids.map((id) => global.ENG8_DATA.getById(id)).filter(Boolean);
+
+    let html =
+      '<div class="section-heading" style="margin-top:0"><h2>Sổ tay lỗi sai</h2><span>' + list.length + ' câu</span></div>';
+
+    if (list.length === 0) {
+      html +=
+        '<div class="card"><div class="empty-state">' +
+        '<strong>Chưa có câu lỗi sai nào!</strong>' +
+        'Các câu bạn trả lời sai trong lúc luyện tập hoặc kiểm tra sẽ tự động được lưu vào đây để ôn lại.' +
+        '</div></div>';
+      mainEl.innerHTML = html;
+      return;
+    }
+
+    html +=
+      '<div style="display:grid;grid-template-columns:1fr auto;gap:10px;margin-bottom:14px">' +
+      '  <button type="button" class="btn btn-primary" id="btn-practice-mistakes">Luyện tập ' + list.length + ' câu sai</button>' +
+      '  <button type="button" class="btn btn-danger-soft" id="btn-clear-all-mistakes">Xóa tất cả</button>' +
+      '</div>';
+
+    list.forEach((q) => {
+      html += renderSavedQuestionCard(q, 'mistake');
+    });
+
+    mainEl.innerHTML = html;
+
+    document.getElementById('btn-practice-mistakes').addEventListener('click', () => {
+      activeSession = global.ENG8_QUIZ.createSession({
+        mode: 'practice',
+        source: 'mistakes',
+        title: 'Ôn tập Sổ tay lỗi sai'
+      });
+      startQuizView();
+    });
+
+    document.getElementById('btn-clear-all-mistakes').addEventListener('click', () => {
+      openModal(
+        'Xác nhận xóa Sổ tay lỗi sai',
+        '<p style="margin-top:0">Bạn có chắc chắn muốn xóa toàn bộ <strong>' + list.length + ' câu</strong> khỏi Sổ tay lỗi sai không?</p>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+          '  <button type="button" class="btn btn-secondary" id="m-cancel">Hủy</button>' +
+          '  <button type="button" class="btn btn-danger" id="m-ok">Xóa tất cả</button>' +
+          '</div>',
+        (root) => {
+          root.querySelector('#m-cancel').addEventListener('click', closeModal);
+          root.querySelector('#m-ok').addEventListener('click', () => {
+            global.ENG8_STORAGE.clearMistakes();
+            closeModal();
+            updateGlobalBadges();
+            showToast('Đã xóa toàn bộ Sổ tay lỗi sai.');
+            renderMistakes();
+          });
+        }
+      );
+    });
+
+    bindSavedCardActions('mistake');
+  }
+
+  function renderFavorites() {
+    const ids = global.ENG8_STORAGE.getState().favorites || [];
+    const list = ids.map((id) => global.ENG8_DATA.getById(id)).filter(Boolean);
+
+    let html =
+      '<div class="quiz-topbar">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-fav-back">← Trang chủ</button>' +
+      '  <span class="pill pill-warning">★ ' + list.length + ' câu yêu thích</span>' +
+      '</div>' +
+      '<div class="section-heading" style="margin-top:0"><h2>Câu hỏi yêu thích</h2><span>Lưu để ôn kỹ</span></div>';
+
+    if (list.length === 0) {
+      html +=
+        '<div class="card"><div class="empty-state">' +
+        '<strong>Chưa có câu yêu thích nào</strong>' +
+        'Nhấn biểu tượng ngôi sao (☆) ở góc trên câu hỏi khi làm bài để lưu lại tại đây.' +
+        '</div></div>';
+      mainEl.innerHTML = html;
+      document.getElementById('btn-fav-back').addEventListener('click', () => navigate('home'));
+      return;
+    }
+
+    html +=
+      '<button type="button" class="btn btn-primary btn-block" id="btn-practice-favs" style="margin-bottom:14px">Luyện tập ' + list.length + ' câu yêu thích</button>';
+
+    list.forEach((q) => {
+      html += renderSavedQuestionCard(q, 'favorite');
+    });
+
+    mainEl.innerHTML = html;
+    document.getElementById('btn-fav-back').addEventListener('click', () => navigate('home'));
+    document.getElementById('btn-practice-favs').addEventListener('click', () => {
+      activeSession = global.ENG8_QUIZ.createSession({
+        mode: 'practice',
+        source: 'favorites',
+        title: 'Luyện tập Câu yêu thích'
+      });
+      startQuizView();
+    });
+    bindSavedCardActions('favorite');
+  }
+
+  function renderSavedQuestionCard(q, type) {
+    let content = '';
+    if (q.section === 'pronunciation' || q.section === 'stress') {
+      const corr = q.options.find((o) => o.key === q.answer);
+      content =
+        '<div class="feedback-ipa-list">' +
+        q.options
+          .map(
+            (o) =>
+              '<div class="ipa-chip" style="' + (o.key === q.answer ? 'border-color:var(--success);background:var(--success-soft)' : '') + '">' +
+              '  <span><strong>' + o.key + '.</strong> ' + formatOptionWord(q, o) + '</span>' +
+              '  <span class="ipa-code">' + escapeHtml(o.ipa) + '</span>' +
+              '</div>'
+          )
+          .join('') +
+        '</div>' +
+        '<div style="font-size:0.84rem;margin:4px 0">Đáp án: <strong style="color:var(--success)">' + q.answer + '. ' + (corr ? formatOptionWord(q, corr) : '') + '</strong></div>';
+    } else {
+      content =
+        '<p class="q-sentence" style="font-size:0.95rem;margin-bottom:6px">' + escapeHtml(q.sentence) + ' <span class="q-root-badge">(' + escapeHtml(q.rootWord) + ')</span></p>' +
+        '<div style="font-size:0.84rem;margin:4px 0">Đáp án: <strong style="color:var(--success)">' + escapeHtml(q.answer) + '</strong> <span class="ipa-code">' + escapeHtml(q.ipa) + '</span></div>';
+    }
+
+    return (
+      '<article class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">' +
+      '    <span class="pill pill-primary">' + escapeHtml(SECTION_LABELS[q.section]) + ' • Câu ' + q.number + '</span>' +
+      '    <button type="button" class="btn btn-danger-soft btn-sm" data-remove-id="' + q.id + '">' +
+      (type === 'mistake' ? 'Xóa khỏi sổ tay' : 'Bỏ yêu thích') +
+      '    </button>' +
+      '  </div>' +
+      content +
+      '  <div style="font-size:0.83rem;color:var(--text-muted);margin-top:6px">' + escapeHtml(q.explanation) + '</div>' +
+      '</article>'
+    );
+  }
+
+  function bindSavedCardActions(type) {
+    mainEl.querySelectorAll('[data-remove-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qid = btn.getAttribute('data-remove-id');
+        if (type === 'mistake') {
+          openModal(
+            'Xác nhận xóa câu sai',
+            '<p style="margin-top:0">Xóa câu hỏi này khỏi Sổ tay lỗi sai?</p>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+              '  <button type="button" class="btn btn-secondary" id="rm-cancel">Hủy</button>' +
+              '  <button type="button" class="btn btn-danger" id="rm-ok">Xóa</button>' +
+              '</div>',
+            (root) => {
+              root.querySelector('#rm-cancel').addEventListener('click', closeModal);
+              root.querySelector('#rm-ok').addEventListener('click', () => {
+                global.ENG8_STORAGE.removeMistake(qid);
+                closeModal();
+                updateGlobalBadges();
+                renderMistakes();
+              });
+            }
+          );
+        } else {
+          global.ENG8_STORAGE.toggleFavorite(qid);
+          renderFavorites();
+        }
+      });
+    });
+  }
+
+  /* ========================================================================
+     6. THỐNG KÊ HỌC TẬP (STUDY STATISTICS)
+     ======================================================================== */
+  function renderStatistics() {
+    const sum = global.ENG8_STATS.computeSummary();
+    let html =
+      '<div class="section-heading" style="margin-top:0"><h2>Thống kê học tập</h2><span>Lưu trên thiết bị</span></div>' +
+      '<div class="card">' +
+      '  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">' +
+      '    <div class="card" style="margin:0;padding:12px;background:var(--surface-2)"><div style="font-size:0.78rem;color:var(--text-light)">Tổng lượt trả lời</div><strong style="font-size:1.35rem">' + sum.totalAttempts + '</strong></div>' +
+      '    <div class="card" style="margin:0;padding:12px;background:var(--primary-soft)"><div style="font-size:0.78rem;color:var(--text-light)">Tỷ lệ chính xác</div><strong style="font-size:1.35rem;color:var(--primary)">' + sum.overallAccuracy + '%</strong></div>' +
+      '    <div class="card" style="margin:0;padding:12px;background:var(--success-soft)"><div style="font-size:0.78rem;color:var(--text-light)">Tổng câu đúng</div><strong style="font-size:1.35rem;color:var(--success)">' + sum.totalCorrect + '</strong></div>' +
+      '    <div class="card" style="margin:0;padding:12px;background:var(--danger-soft)"><div style="font-size:0.78rem;color:var(--text-light)">Tổng câu sai</div><strong style="font-size:1.35rem;color:var(--danger)">' + sum.totalWrong + '</strong></div>' +
+      '  </div>' +
+      '  <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">' +
+      '    <span style="font-size:0.88rem;font-weight:700">Điểm trung bình các bài đã nộp</span>' +
+      '    <span class="pill pill-primary" style="font-size:0.9rem">' + sum.averageScore10.toFixed(1) + ' / 10</span>' +
+      '  </div>' +
+      '</div>';
+
+    // Kết quả từng phần
+    html += '<div class="section-heading"><h2>Kết quả theo từng chuyên đề</h2></div><div class="card">';
+    ['pronunciation', 'stress', 'wordform'].forEach((k) => {
+      const s = sum.sections[k];
+      html +=
+        '<div style="margin-bottom:14px">' +
+        '  <div style="display:flex;justify-content:space-between;font-size:0.86rem;font-weight:700;margin-bottom:4px">' +
+        '    <span>' + escapeHtml(s.label) + '</span>' +
+        '    <span>' + s.accuracy + '% (' + s.correct + '/' + s.attempts + ')</span>' +
+        '  </div>' +
+        '  <div class="progress-track"><div class="progress-fill" style="width:' + s.accuracy + '%"></div></div>' +
+        '</div>';
+    });
+    html += '</div>';
+
+    // Lịch sử làm bài
+    html += '<div class="section-heading"><h2>Lịch sử làm bài</h2><span>' + sum.history.length + ' lượt</span></div>';
+    if (sum.history.length === 0) {
+      html += '<div class="card"><div class="empty-state" style="padding:16px">Chưa có lịch sử làm bài.</div></div>';
+    } else {
+      html += sum.history.map((h, i) => renderHistoryCard(h, i)).join('');
+    }
+
+    mainEl.innerHTML = html;
+    bindHistoryReviewButtons();
+  }
+
+  /* ========================================================================
+     7. TỪ ĐIỂN IPA & HỌ TỪ (WORD FAMILY) — HOẠT ĐỘNG NGOẠI TUYẾN
+     ======================================================================== */
+  function renderIpaVocabulary() {
+    const vocab = global.ENG8_DATA.ipaVocabulary;
+    const html =
+      '<div class="quiz-topbar">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-ipa-back">← Trang chủ</button>' +
+      '  <span class="pill pill-primary">' + vocab.length + ' từ đã kiểm chứng</span>' +
+      '</div>' +
+      '<div class="section-heading" style="margin-top:0"><h2>Từ điển IPA ngoại tuyến</h2></div>' +
+      '<input type="search" id="ipa-search" class="search-input" placeholder="Tìm từ tiếng Anh hoặc nghĩa tiếng Việt..." />' +
+      '<div id="ipa-list"></div>';
+
+    mainEl.innerHTML = html;
+    document.getElementById('btn-ipa-back').addEventListener('click', () => navigate('home'));
+
+    const listEl = document.getElementById('ipa-list');
+    const searchEl = document.getElementById('ipa-search');
+
+    const renderList = (kw) => {
+      const q = (kw || '').trim().toLowerCase();
+      const filtered = q
+        ? vocab.filter((v) => v.word.toLowerCase().includes(q) || v.meaning.toLowerCase().includes(q))
+        : vocab;
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="card"><div class="empty-state" style="padding:16px">Không tìm thấy từ phù hợp.</div></div>';
+        return;
+      }
+      listEl.innerHTML = filtered
+        .map(
+          (v) =>
+            '<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px">' +
+            '  <div>' +
+            '    <div style="font-weight:800;font-size:1rem">' + escapeHtml(v.word) +
+            '      <span class="ipa-code" style="margin-left:6px;font-size:0.88rem">' + escapeHtml(v.ipa) + '</span>' +
+            (v.stress ? ' <span class="pill" style="font-size:0.7rem">Âm ' + v.stress + '</span>' : '') +
+            '    </div>' +
+            '    <div style="font-size:0.82rem;color:var(--text-muted)">' + escapeHtml(v.meaning) + '</div>' +
+            '  </div>' +
+            '  <button type="button" class="tts-btn" data-speak="' + escapeHtml(v.word) + '" aria-label="Nghe ' + escapeHtml(v.word) + '">' + speakerIconSvg() + '</button>' +
+            '</div>'
+        )
+        .join('');
+      listEl.querySelectorAll('[data-speak]').forEach((b) => {
+        b.addEventListener('click', () => speakText(b.getAttribute('data-speak')));
+      });
+    };
+
+    renderList('');
+    searchEl.addEventListener('input', () => renderList(searchEl.value));
+  }
+
+  function renderWordFamily() {
+    const families = global.ENG8_DATA.wordFamilies;
+    const html =
+      '<div class="quiz-topbar">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btn-wf-back">← Trang chủ</button>' +
+      '  <span class="pill pill-primary">' + families.length + ' họ từ</span>' +
+      '</div>' +
+      '<div class="section-heading" style="margin-top:0"><h2>Họ từ (Word Family)</h2></div>' +
+      '<input type="search" id="wf-search" class="search-input" placeholder="Tìm họ từ (ví dụ: success, tradition, nature)..." />' +
+      '<div id="wf-list"></div>';
+
+    mainEl.innerHTML = html;
+    document.getElementById('btn-wf-back').addEventListener('click', () => navigate('home'));
+
+    const listEl = document.getElementById('wf-list');
+    const searchEl = document.getElementById('wf-search');
+
+    const renderList = (kw) => {
+      const q = (kw || '').trim().toLowerCase();
+      const filtered = q
+        ? families.filter(
+            (f) =>
+              f.root.toLowerCase().includes(q) ||
+              f.meaning.toLowerCase().includes(q) ||
+              JSON.stringify(f.forms).toLowerCase().includes(q)
+          )
+        : families;
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="card"><div class="empty-state" style="padding:16px">Không tìm thấy họ từ phù hợp.</div></div>';
+        return;
+      }
+      listEl.innerHTML = filtered
+        .map((f) => {
+          const rows = [
+            { tag: 'n', label: 'Danh từ (n)', list: f.forms.noun },
+            { tag: 'v', label: 'Động từ (v)', list: f.forms.verb },
+            { tag: 'adj', label: 'Tính từ (adj)', list: f.forms.adj },
+            { tag: 'adv', label: 'Trạng từ (adv)', list: f.forms.adv }
+          ]
+            .filter((r) => r.list && r.list.length > 0)
+            .map(
+              (r) =>
+                '<div style="font-size:0.86rem"><span class="wf-pos-tag ' + r.tag + '">' + r.label + '</span>' +
+                r.list.map((w) => escapeHtml(w)).join(' • ') +
+                '</div>'
+            )
+            .join('');
+          return (
+            '<article class="card">' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center">' +
+            '    <strong style="font-size:1.02rem;color:var(--primary)">' + escapeHtml(f.root.toUpperCase()) + '</strong>' +
+            '    <span style="font-size:0.82rem;color:var(--text-muted)">' + escapeHtml(f.meaning) + '</span>' +
+            '  </div>' +
+            '  <div class="wf-family-grid">' + rows + '</div>' +
+            '</article>'
+          );
+        })
+        .join('');
+    };
+
+    renderList('');
+    searchEl.addEventListener('input', () => renderList(searchEl.value));
+  }
+
+  /* ========================================================================
+     8. CÀI ĐẶT & CÁ NHÂN HÓA (SETTINGS)
+     ======================================================================== */
+  function renderSettings() {
+    const s = global.ENG8_STORAGE.getSettings();
+    const installState = global.ENG8_INSTALL.getInstallState();
+
+    let html =
+      '<div class="section-heading" style="margin-top:0"><h2>Cài đặt &amp; Cá nhân hóa</h2></div>' +
+      '<div class="card">' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Giao diện (Light / Dark Mode)</strong><span>Chuyển đổi chế độ sáng và tối</span></div>' +
+      '    <div class="segmented" data-setting="theme">' +
+      '      <button type="button" data-val="light" class="' + (s.theme === 'light' ? 'active' : '') + '">Sáng</button>' +
+      '      <button type="button" data-val="dark" class="' + (s.theme === 'dark' ? 'active' : '') + '">Tối</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Kích thước chữ</strong><span>Điều chỉnh độ dễ đọc trên điện thoại</span></div>' +
+      '    <div class="segmented" data-setting="fontSize">' +
+      '      <button type="button" data-val="small" class="' + (s.fontSize === 'small' ? 'active' : '') + '">Nhỏ</button>' +
+      '      <button type="button" data-val="medium" class="' + (s.fontSize === 'medium' ? 'active' : '') + '">Vừa</button>' +
+      '      <button type="button" data-val="large" class="' + (s.fontSize === 'large' ? 'active' : '') + '">Lớn</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Tốc độ đọc phát âm (TTS)</strong><span>Điều chỉnh tốc độ giọng đọc tiếng Anh</span></div>' +
+      '    <div class="segmented" data-setting="ttsRate">' +
+      '      <button type="button" data-val="0.75" class="' + (s.ttsRate === 0.75 ? 'active' : '') + '">0.75x</button>' +
+      '      <button type="button" data-val="1" class="' + (s.ttsRate === 1 ? 'active' : '') + '">1.0x</button>' +
+      '      <button type="button" data-val="1.2" class="' + (s.ttsRate === 1.2 ? 'active' : '') + '">1.2x</button>' +
+      '    </div>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Hiệu ứng chuyển trang</strong><span>Tắt nếu muốn giao diện tĩnh tối đa</span></div>' +
+      '    <button type="button" class="switch ' + (s.animations ? 'on' : '') + '" data-toggle="animations" aria-label="Bật tắt hiệu ứng"></button>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Mặc định xáo trộn câu hỏi</strong><span>Áp dụng khi tạo bài mới</span></div>' +
+      '    <button type="button" class="switch ' + (s.shuffleQuestions ? 'on' : '') + '" data-toggle="shuffleQuestions" aria-label="Xáo trộn câu hỏi"></button>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Mặc định xáo trộn phương án</strong><span>Không làm thay đổi đáp án đúng</span></div>' +
+      '    <button type="button" class="switch ' + (s.shuffleOptions ? 'on' : '') + '" data-toggle="shuffleOptions" aria-label="Xáo trộn phương án"></button>' +
+      '  </div>' +
+      '  <div class="setting-row">' +
+      '    <div class="setting-label"><strong>Bật đồng hồ đếm ngược (Exam Mode)</strong><span>Tự động chấm điểm khi hết giờ</span></div>' +
+      '    <button type="button" class="switch ' + (s.examTimerEnabled ? 'on' : '') + '" data-toggle="examTimerEnabled" aria-label="Bật đồng hồ kiểm tra"></button>' +
+      '  </div>' +
+      '</div>';
+
+    // PWA & Offline info
+    html +=
+      '<div class="card">' +
+      '  <h3 style="margin:0 0 8px;font-size:0.96rem">Ứng dụng PWA &amp; Học ngoại tuyến</h3>' +
+      '  <p style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted)">Trạng thái hiện tại: <strong>' +
+      (installState.isStandalone ? 'Đang chạy như ứng dụng đã cài đặt (Standalone)' : 'Đang mở trên trình duyệt web') +
+      '</strong> • Mạng: <strong>' + (installState.isOnline ? 'Trực tuyến' : 'Ngoại tuyến (Offline)') + '</strong>.</p>' +
+      (!installState.isStandalone
+        ? '<button type="button" class="btn btn-primary btn-block" id="btn-settings-install">CÀI ĐẶT ỨNG DỤNG LÊN MÀN HÌNH CHÍNH</button>'
+        : '') +
+      '</div>';
+
+    // Data info & Reset
+    html +=
+      '<div class="card">' +
+      '  <h3 style="margin:0 0 8px;font-size:0.96rem">Nguồn dữ liệu &amp; Đặt lại</h3>' +
+      '  <p style="margin:0 0 12px;font-size:0.82rem;color:var(--text-muted)">' + escapeHtml(global.ENG8_DATA.meta.excludedNote) + '</p>' +
+      '  <div style="display:grid;grid-template-columns:1fr;gap:8px">' +
+      '    <button type="button" class="btn btn-warning-soft btn-block" id="btn-reset-progress">Đặt lại tiến độ &amp; lịch sử làm bài</button>' +
+      '    <button type="button" class="btn btn-danger-soft btn-block" id="btn-reset-all">Xóa toàn bộ dữ liệu học tập</button>' +
+      '  </div>' +
+      '</div>';
+
+    mainEl.innerHTML = html;
+
+    // Bindings
+    mainEl.querySelectorAll('[data-setting]').forEach((group) => {
+      const key = group.getAttribute('data-setting');
+      group.querySelectorAll('button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          let val = btn.getAttribute('data-val');
+          if (key === 'ttsRate') val = parseFloat(val);
+          const patch = {};
+          patch[key] = val;
+          global.ENG8_STORAGE.updateSettings(patch);
+          applySettingsToDom();
+          renderSettings();
+        });
+      });
+    });
+
+    mainEl.querySelectorAll('[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-toggle');
+        const cur = global.ENG8_STORAGE.getSettings()[key];
+        const patch = {};
+        patch[key] = !cur;
+        global.ENG8_STORAGE.updateSettings(patch);
+        applySettingsToDom();
+        renderSettings();
+      });
+    });
+
+    const stInstall = document.getElementById('btn-settings-install');
+    if (stInstall) stInstall.addEventListener('click', handleInstallClick);
+
+    document.getElementById('btn-reset-progress').addEventListener('click', () => {
+      openModal(
+        'Xác nhận đặt lại tiến độ',
+        '<p style="margin-top:0">Thao tác này sẽ xóa thống kê và lịch sử làm bài (giữ lại Sổ tay lỗi sai và Yêu thích). Bạn chắc chắn muốn tiếp tục?</p>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+          '  <button type="button" class="btn btn-secondary" id="rs-cancel">Hủy</button>' +
+          '  <button type="button" class="btn btn-danger" id="rs-ok">Đặt lại</button>' +
+          '</div>',
+        (root) => {
+          root.querySelector('#rs-cancel').addEventListener('click', closeModal);
+          root.querySelector('#rs-ok').addEventListener('click', () => {
+            global.ENG8_STORAGE.resetProgress();
+            closeModal();
+            updateGlobalBadges();
+            showToast('Đã đặt lại tiến độ và lịch sử học tập.');
+            renderSettings();
+          });
+        }
+      );
+    });
+
+    document.getElementById('btn-reset-all').addEventListener('click', () => {
+      openModal(
+        'Xác nhận xóa toàn bộ dữ liệu',
+        '<p style="margin-top:0">Thao tác này sẽ xóa toàn bộ tiến độ, lịch sử, Sổ tay lỗi sai và Câu hỏi yêu thích trên thiết bị này. Không thể hoàn tác.</p>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+          '  <button type="button" class="btn btn-secondary" id="ra-cancel">Hủy</button>' +
+          '  <button type="button" class="btn btn-danger" id="ra-ok">Xóa toàn bộ</button>' +
+          '</div>',
+        (root) => {
+          root.querySelector('#ra-cancel').addEventListener('click', closeModal);
+          root.querySelector('#ra-ok').addEventListener('click', () => {
+            global.ENG8_STORAGE.resetAllData();
+            closeModal();
+            applySettingsToDom();
+            updateGlobalBadges();
+            showToast('Đã xóa toàn bộ dữ liệu học tập.');
+            renderSettings();
+          });
+        }
+      );
+    });
+  }
+
+  /* ========================================================================
+     KHỞI TẠO ỨNG DỤNG
+     ======================================================================== */
+  function initApp() {
+    applySettingsToDom();
+    updateGlobalBadges();
+
+    document.getElementById('btn-brand-home').addEventListener('click', () => navigate('home'));
+    headerInstallBtn.addEventListener('click', handleInstallClick);
+    headerTimerBtn.addEventListener('click', openStudyTimerModal);
+
+    document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigate(btn.getAttribute('data-nav'));
+      });
+    });
+
+    global.ENG8_INSTALL.init((installState) => {
+      updateInstallUi(installState);
+      if (currentView === 'home' || currentView === 'settings') {
+        renderCurrentView();
+      }
+    });
+
+    renderHome();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initApp);
+  } else {
+    initApp();
+  }
+})(window);

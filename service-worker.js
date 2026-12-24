@@ -1,0 +1,106 @@
+/* ==========================================================================
+   ENGLISH 8 MASTER - Service Worker (Offline-First PWA)
+   Lưu ý: Chỉ xóa cache cũ khi nâng phiên bản, tuyệt đối không xóa localStorage.
+   ========================================================================== */
+
+const CACHE_VERSION = 'eng8-master-v1.0.0';
+const APP_SHELL_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './css/style.css',
+  './js/questions.js',
+  './js/storage.js',
+  './js/statistics.js',
+  './js/quiz.js',
+  './js/install.js',
+  './js/app.js',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-maskable-192.png',
+  './assets/icons/icon-maskable-512.png',
+  './assets/icons/apple-touch-icon.png',
+  './assets/icons/favicon.svg',
+  './assets/icons/favicon.ico'
+];
+
+// Cài đặt Service Worker & cache toàn bộ App Shell
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_VERSION)
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+// Kích hoạt & dọn cache phiên bản cũ (không ảnh hưởng dữ liệu học tập localStorage)
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('eng8-master-') && key !== CACHE_VERSION)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+// Chiến lược Cache-First cho tài nguyên nội bộ + Offline Fallback cho điều hướng
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+
+  // Chỉ xử lý GET request cùng origin
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Điều hướng trang (Navigation requests): Network-first -> Cache -> Offline index.html
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
+
+  // Tài nguyên tĩnh (CSS, JS, JSON, Icons): Cache-first, cập nhật ngầm nếu có mạng
+  event.respondWith(
+    caches.match(request).then((cachedResponse) => {
+      if (cachedResponse) {
+        return cachedResponse;
+      }
+      return fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok && networkResponse.type === 'basic') {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          // Offline fallback nếu là trang HTML
+          if (request.headers.get('accept') && request.headers.get('accept').includes('text/html')) {
+            return caches.match('./index.html');
+          }
+          return new Response('', { status: 503, statusText: 'Offline' });
+        });
+    })
+  );
+});
+
+// Cho phép client yêu cầu kích hoạt ngay phiên bản Service Worker mới
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
