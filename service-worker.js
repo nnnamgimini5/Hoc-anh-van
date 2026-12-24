@@ -3,7 +3,7 @@
    Lưu ý: Chỉ xóa cache cũ khi nâng phiên bản, tuyệt đối không xóa localStorage.
    ========================================================================== */
 
-const CACHE_VERSION = 'eng8-master-v1.1.0';
+const CACHE_VERSION = 'eng8-master-v1.1.1';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',

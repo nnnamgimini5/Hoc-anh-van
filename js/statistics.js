@@ -49,9 +49,9 @@
     let totalWrong = 0;
 
     const sections = {
-      pronunciation: { label: 'Pronunciation – Phát âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
-      stress: { label: 'Word Stress – Nhấn âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
-      wordform: { label: 'Word Form – Biến đổi từ', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 }
+      pronunciation: { label: 'Phát âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      stress: { label: 'Nhấn âm', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 },
+      wordform: { label: 'Biến đổi từ', total: 0, practiced: 0, attempts: 0, correct: 0, wrong: 0, accuracy: 0 }
     };
 
     allQuestions.forEach((q) => {

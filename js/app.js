@@ -6,14 +6,14 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.1.1';
   const APP_URL = 'https://nnnamgimini5.github.io/Hoc-anh-van/';
   const STORE_URL = 'https://nnnamgimini5.github.io/dao-pro-apps/';
 
   const SECTION_LABELS = {
-    pronunciation: 'Pronunciation – Phát âm',
-    stress: 'Word Stress – Nhấn âm',
-    wordform: 'Word Form – Biến đổi từ'
+    pronunciation: 'Phát âm',
+    stress: 'Nhấn âm',
+    wordform: 'Biến đổi từ'
   };
   const SECTION_SHORT = { pronunciation: 'Phát âm', stress: 'Nhấn âm', wordform: 'Biến đổi từ' };
 
@@ -129,7 +129,7 @@
 
   function speakText(text) {
     if (!('speechSynthesis' in global) || typeof global.SpeechSynthesisUtterance === 'undefined') {
-      showToast('Thiết bị hoặc trình duyệt này không hỗ trợ phát âm (Text-to-Speech).');
+      showToast('Thiết bị hoặc trình duyệt này không hỗ trợ phát âm.');
       return;
     }
     try {
@@ -193,7 +193,7 @@
 
   function updateInstallUi(installState) {
     if (!installState.isOnline) {
-      networkPill.textContent = 'Đang học ngoại tuyến (Offline)';
+      networkPill.textContent = 'Đang học ngoại tuyến';
       networkPill.classList.add('offline');
     } else if (installState.isStandalone) {
       networkPill.textContent = installState.swReady ? 'Sẵn sàng ngoại tuyến' : 'Đang trực tuyến';
@@ -309,7 +309,7 @@
       '  <button type="button" class="btn btn-secondary" id="btn-st-reset">Đặt lại</button>' +
       '</div>';
 
-    openModal('Đồng hồ học tập (Study Timer)', renderBody(), (root) => {
+    openModal('Đồng hồ học tập', renderBody(), (root) => {
       root.querySelectorAll('[data-timer-min]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const mins = parseInt(btn.getAttribute('data-timer-min'), 10);
@@ -500,11 +500,11 @@
 
     // 3 mục chính
     html +=
-      '<div class="section-heading"><h2>3 chuyên đề chính</h2><span>41 câu chuẩn DOCX</span></div>' +
+      '<div class="section-heading"><h2>3 chuyên đề chính</h2><span>41 câu theo đề gốc</span></div>' +
       '<div class="module-grid">' +
-      renderHomeModuleCard('pronunciation', 'Aa', 'pron', 'Pronunciation', 'Phát âm • 10 câu (gạch chân chuẩn)', sum.sections.pronunciation) +
-      renderHomeModuleCard('stress', 'ˈA', 'stress', 'Word Stress', 'Nhấn âm • 10 câu (IPA & trọng âm)', sum.sections.stress) +
-      renderHomeModuleCard('wordform', 'WF', 'wf', 'Word Form', 'Biến đổi từ • 21 câu (điền từ trực tiếp)', sum.sections.wordform) +
+      renderHomeModuleCard('pronunciation', 'Aa', 'pron', 'Phát âm', 'Pronunciation • 10 câu', sum.sections.pronunciation) +
+      renderHomeModuleCard('stress', 'ˈA', 'stress', 'Nhấn âm', 'Word Stress • 10 câu', sum.sections.stress) +
+      renderHomeModuleCard('wordform', 'WF', 'wf', 'Biến đổi từ', 'Word Form • 21 câu', sum.sections.wordform) +
       '</div>';
 
     // Tiện ích bổ sung
@@ -512,7 +512,7 @@
       '<div class="section-heading"><h2>Tiện ích học tập</h2><span>Hoạt động ngoại tuyến</span></div>' +
       '<div class="utility-grid">' +
       '  <button type="button" class="utility-tile" data-action="open-mixed">' +
-      '    <span class="utility-title"><span aria-hidden="true">🧩</span> Đề tổng hợp (Mixed)</span>' +
+      '    <span class="utility-title"><span aria-hidden="true">🧩</span> Đề tổng hợp</span>' +
       '    <span class="utility-sub">Trộn cả 3 phần, chọn số câu</span>' +
       '  </button>' +
       '  <button type="button" class="utility-tile" data-action="open-random">' +
@@ -528,7 +528,7 @@
       '    <span class="utility-sub">Phiên âm chuẩn &amp; nghe phát âm</span>' +
       '  </button>' +
       '  <button type="button" class="utility-tile" data-action="open-wordfamily">' +
-      '    <span class="utility-title"><span aria-hidden="true">🌳</span> Họ từ (Word Family)</span>' +
+      '    <span class="utility-title"><span aria-hidden="true">🌳</span> Họ từ</span>' +
       '    <span class="utility-sub">Danh / Động / Tính / Trạng từ</span>' +
       '  </button>' +
       '  <button type="button" class="utility-tile" data-action="open-timer">' +
@@ -678,27 +678,27 @@
     const html =
       '<div class="section-heading" style="margin-top:0"><h2>Chọn chế độ học tập</h2><span>41 câu chuẩn gốc</span></div>' +
       '<div class="card">' +
-      '  <h3 style="margin:0 0 6px;font-size:1rem">1. Practice Mode – Luyện tập từng phần</h3>' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">1. Luyện tập từng phần</h3>' +
       '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Phản hồi ngay sau từng câu, hiển thị đáp án, IPA, phần gạch chân và giải thích tiếng Việt. Cho phép làm lại từng câu.</p>' +
       '  <div style="display:grid;grid-template-columns:1fr;gap:8px">' +
-      '    <button type="button" class="btn btn-primary btn-block" data-p="pronunciation|practice">Pronunciation – Phát âm (10 câu)</button>' +
-      '    <button type="button" class="btn btn-primary btn-block" data-p="stress|practice">Word Stress – Nhấn âm (10 câu)</button>' +
-      '    <button type="button" class="btn btn-primary btn-block" data-p="wordform|practice">Word Form – Biến đổi từ (21 câu)</button>' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="pronunciation|practice">Phát âm (10 câu)</button>' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="stress|practice">Nhấn âm (10 câu)</button>' +
+      '    <button type="button" class="btn btn-primary btn-block" data-p="wordform|practice">Biến đổi từ (21 câu)</button>' +
       '    <button type="button" class="btn btn-secondary btn-block" data-p="all|practice">Luyện tập toàn bộ 41 câu</button>' +
       '  </div>' +
       '</div>' +
       '<div class="card">' +
-      '  <h3 style="margin:0 0 6px;font-size:1rem">2. Exam Mode – Kiểm tra tính điểm thang 10</h3>' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">2. Kiểm tra tính điểm thang 10</h3>' +
       '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Không tiết lộ đáp án trước khi nộp bài. Có đồng hồ đếm ngược, đánh dấu câu xem lại, bảng điều hướng câu hỏi và cảnh báo câu bỏ sót.</p>' +
       '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' +
       '    <button type="button" class="btn btn-secondary" data-p="pronunciation|exam">Thi Phát âm (10)</button>' +
       '    <button type="button" class="btn btn-secondary" data-p="stress|exam">Thi Nhấn âm (10)</button>' +
-      '    <button type="button" class="btn btn-secondary" data-p="wordform|exam">Thi Word Form (21)</button>' +
-      '    <button type="button" class="btn btn-primary" data-p="all|exam">Thi Đủ 41 câu</button>' +
+      '    <button type="button" class="btn btn-secondary" data-p="wordform|exam">Thi Biến đổi từ (21)</button>' +
+      '    <button type="button" class="btn btn-primary" data-p="all|exam">Thi đủ 41 câu</button>' +
       '  </div>' +
       '</div>' +
       '<div class="card">' +
-      '  <h3 style="margin:0 0 6px;font-size:1rem">3. Mixed Mode &amp; Random Quiz – Đề tổng hợp ngẫu nhiên</h3>' +
+      '  <h3 style="margin:0 0 6px;font-size:1rem">3. Đề tổng hợp ngẫu nhiên</h3>' +
       '  <p style="margin:0 0 12px;font-size:0.84rem;color:var(--text-muted)">Kết hợp cả 3 chuyên đề, chọn số lượng câu, tùy chọn xáo trộn câu hỏi và phương án mà không lặp câu hay sai đáp án.</p>' +
       '  <button type="button" class="btn btn-success btn-block" id="btn-open-mixed-hub">Tùy chỉnh &amp; Tạo đề tổng hợp</button>' +
       '</div>';
@@ -719,9 +719,9 @@
   function startSectionQuiz(section, mode) {
     const settings = global.ENG8_STORAGE.getSettings();
     const titleMap = {
-      pronunciation: 'Pronunciation – Phát âm',
-      stress: 'Word Stress – Nhấn âm',
-      wordform: 'Word Form – Biến đổi từ',
+      pronunciation: 'Phát âm',
+      stress: 'Nhấn âm',
+      wordform: 'Biến đổi từ',
       all: 'Toàn bộ 41 câu ENGLISH 8'
     };
     const title = (mode === 'exam' ? 'Kiểm tra: ' : 'Luyện tập: ') + (titleMap[section] || 'Tổng hợp');
@@ -737,7 +737,7 @@
 
   function openMixedConfigModal(sourceType) {
     const settings = global.ENG8_STORAGE.getSettings();
-    const title = sourceType === 'random' ? 'Tạo đề ngẫu nhiên (Random Quiz)' : 'Tạo đề tổng hợp (Mixed Mode)';
+    const title = sourceType === 'random' ? 'Tạo đề ngẫu nhiên' : 'Tạo đề tổng hợp';
     const bodyHtml =
       '<div class="setting-row">' +
       '  <div class="setting-label"><strong>Chế độ làm bài</strong><span>Luyện tập (xem ngay) hoặc Kiểm tra</span></div>' +
@@ -1635,7 +1635,7 @@
       '  <button type="button" class="btn btn-secondary btn-sm" id="btn-wf-back">← Trang chủ</button>' +
       '  <span class="pill pill-primary">' + families.length + ' họ từ</span>' +
       '</div>' +
-      '<div class="section-heading" style="margin-top:0"><h2>Họ từ (Word Family)</h2></div>' +
+      '<div class="section-heading" style="margin-top:0"><h2>Họ từ</h2></div>' +
       '<input type="search" id="wf-search" class="search-input" placeholder="Tìm họ từ (ví dụ: success, tradition, nature)..." />' +
       '<div id="wf-list"></div>';
 
@@ -1703,7 +1703,7 @@
       '<div class="section-heading" style="margin-top:0"><h2>Cài đặt &amp; Cá nhân hóa</h2></div>' +
       '<div class="card">' +
       '  <div class="setting-row">' +
-      '    <div class="setting-label"><strong>Giao diện (Light / Dark Mode)</strong><span>Chuyển đổi chế độ sáng và tối</span></div>' +
+      '    <div class="setting-label"><strong>Giao diện</strong><span>Chuyển đổi chế độ sáng và tối</span></div>' +
       '    <div class="segmented" data-setting="theme">' +
       '      <button type="button" data-val="light" class="' + (s.theme === 'light' ? 'active' : '') + '">Sáng</button>' +
       '      <button type="button" data-val="dark" class="' + (s.theme === 'dark' ? 'active' : '') + '">Tối</button>' +
@@ -1718,7 +1718,7 @@
       '    </div>' +
       '  </div>' +
       '  <div class="setting-row">' +
-      '    <div class="setting-label"><strong>Tốc độ đọc phát âm (TTS)</strong><span>Điều chỉnh tốc độ giọng đọc tiếng Anh</span></div>' +
+      '    <div class="setting-label"><strong>Tốc độ đọc phát âm</strong><span>Điều chỉnh tốc độ giọng đọc tiếng Anh</span></div>' +
       '    <div class="segmented" data-setting="ttsRate">' +
       '      <button type="button" data-val="0.75" class="' + (s.ttsRate === 0.75 ? 'active' : '') + '">0.75x</button>' +
       '      <button type="button" data-val="1" class="' + (s.ttsRate === 1 ? 'active' : '') + '">1.0x</button>' +
@@ -1738,7 +1738,7 @@
       '    <button type="button" class="switch ' + (s.shuffleOptions ? 'on' : '') + '" data-toggle="shuffleOptions" aria-label="Xáo trộn phương án"></button>' +
       '  </div>' +
       '  <div class="setting-row">' +
-      '    <div class="setting-label"><strong>Bật đồng hồ đếm ngược (Exam Mode)</strong><span>Tự động chấm điểm khi hết giờ</span></div>' +
+      '    <div class="setting-label"><strong>Đồng hồ đếm ngược khi kiểm tra</strong><span>Tự động chấm điểm khi hết giờ</span></div>' +
       '    <button type="button" class="switch ' + (s.examTimerEnabled ? 'on' : '') + '" data-toggle="examTimerEnabled" aria-label="Bật đồng hồ kiểm tra"></button>' +
       '  </div>' +
       '</div>';
@@ -1746,10 +1746,10 @@
     // PWA & Offline info
     html +=
       '<div class="card">' +
-      '  <h3 style="margin:0 0 8px;font-size:0.96rem">Ứng dụng PWA &amp; Học ngoại tuyến</h3>' +
+      '  <h3 style="margin:0 0 8px;font-size:0.96rem">Cài đặt &amp; học không cần mạng</h3>' +
       '  <p style="margin:0 0 10px;font-size:0.84rem;color:var(--text-muted)">Trạng thái hiện tại: <strong>' +
-      (installState.isStandalone ? 'Đang chạy như ứng dụng đã cài đặt (Standalone)' : 'Đang mở trên trình duyệt web') +
-      '</strong> • Mạng: <strong>' + (installState.isOnline ? 'Trực tuyến' : 'Ngoại tuyến (Offline)') + '</strong>.</p>' +
+      (installState.isStandalone ? 'Đang chạy như ứng dụng đã cài đặt' : 'Đang mở trên trình duyệt web') +
+      '</strong> • Mạng: <strong>' + (installState.isOnline ? 'Trực tuyến' : 'Ngoại tuyến') + '</strong>.</p>' +
       (!installState.isStandalone
         ? '<button type="button" class="btn btn-primary btn-block" id="btn-settings-install">Cài lên màn hình chính</button>'
         : '') +
