@@ -3,7 +3,7 @@
    Lưu ý: Chỉ xóa cache cũ khi nâng phiên bản, tuyệt đối không xóa localStorage.
    ========================================================================== */
 
-const CACHE_VERSION = 'eng8-master-v1.1.1';
+const CACHE_VERSION = 'eng8-master-v1.1.2';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
@@ -61,9 +61,10 @@ self.addEventListener('fetch', (event) => {
   // Điều hướng trang (Navigation requests): Network-first -> Cache -> Offline index.html
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      // no-cache: luôn hỏi máy chủ xem có bản mới, không dùng trang cũ còn trong bộ nhớ
+      fetch(request.url, { cache: 'no-cache' })
         .then((response) => {
-          if (response && response.ok) {
+          if (response && response.ok && /\/(index\.html)?$/.test(url.pathname)) {
             const copy = response.clone();
             caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
           }

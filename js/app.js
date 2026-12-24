@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  const APP_VERSION = '1.1.1';
+  const APP_VERSION = '1.1.2';
   const APP_URL = 'https://nnnamgimini5.github.io/Hoc-anh-van/';
   const STORE_URL = 'https://nnnamgimini5.github.io/dao-pro-apps/';
 
@@ -99,6 +99,11 @@
     }, durationMs || 2800);
   }
   global.ENG8_TOAST = showToast;
+  // Chỉ tự tải lại khi đang ở màn hình không nhập liệu, không mở hộp thoại, không chạy đồng hồ
+  global.ENG8_CAN_RELOAD = () =>
+    ['home', 'practice', 'mistakes', 'statistics', 'settings'].includes(currentView) &&
+    modalRoot.classList.contains('hidden') &&
+    !studyTimer.running;
 
   function openModal(title, bodyHtml, onBind) {
     modalRoot.innerHTML =

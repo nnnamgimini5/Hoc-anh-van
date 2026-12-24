@@ -39,9 +39,17 @@
     if (!('serviceWorker' in navigator)) {
       return;
     }
+    // Bản mới vừa nhận quyền: tự tải lại nếu không đang làm bài, dữ liệu học giữ nguyên
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && typeof global.ENG8_CAN_RELOAD === 'function' && global.ENG8_CAN_RELOAD()) {
+        global.location.reload();
+      }
+      hadController = true;
+    });
     global.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('./service-worker.js', { scope: './' })
+        .register('./service-worker.js', { scope: './', updateViaCache: 'none' })
         .then((reg) => {
           swRegistration = reg;
           navigator.serviceWorker.ready.then(() => {
@@ -54,7 +62,8 @@
             if (!newWorker) return;
             newWorker.addEventListener('statechange', () => {
               if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                if (typeof global.ENG8_TOAST === 'function') {
+                const autoReload = typeof global.ENG8_CAN_RELOAD === 'function' && global.ENG8_CAN_RELOAD();
+                if (!autoReload && typeof global.ENG8_TOAST === 'function') {
                   global.ENG8_TOAST('Đã có phiên bản mới. Tải lại trang để cập nhật (dữ liệu học tập được giữ nguyên).');
                 }
               }
